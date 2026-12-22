@@ -27,6 +27,7 @@ npm run deploy   # đưa lên Cloudflare
 - `src/room.ts`: mỗi phòng là một Durable Object, giữ kết nối, chạy đồng hồ và lưu trạng thái 3 giây một lần.
 - `src/index.ts`: tạo phòng, kiểm dữ liệu gửi lên.
 - `web/src/art.ts`, `web/src/race.ts`: hình vẽ SVG và cảnh đua Canvas.
+- `web/src/brand/`: bộ hình dùng chung cho ba trò (nhân vật, cá, thuyền, bản đồ, biểu tượng). Quy tắc vẽ ở `docs/bo-nhan-dien.md`. Chưa trang nào dùng tới.
 - `web/src/student.ts`, `teacher.ts`, `screen.ts`: ba trang.
 
 ## Dữ liệu
