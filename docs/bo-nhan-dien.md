@@ -46,3 +46,8 @@ Ba trò dùng chung một thế giới: sa mạc sắt vụn dưới trời hoà
 
 - Khung 64 x 64, vẽ như một vật thể thật trong thế giới này, không dùng emoji hay bộ biểu tượng ngoài.
 - Mỗi biểu tượng chỉ một vật. Phải nhận ra được ở 32px.
+
+## Hình rời
+
+- 71 file SVG: huy hiệu, nhân vật đủ bốn đội, cá, xe, thuyền, căn cứ, vật thể, biểu tượng. Mọi hình viền `ink`, nền trong suốt.
+- Dáng, nét mặt và tổ hợp khác thì gọi hàm trong `web/src/brand/`, không cắt ghép file rời.
