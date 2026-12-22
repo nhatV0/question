@@ -1,0 +1,282 @@
+import { ITEMS, type ItemId } from "../../src/config";
+import type { ServerMsg, StudentTick } from "../../src/protocol";
+import { ICONS, tankSVG } from "./art";
+import { Net } from "./net";
+import { Race } from "./race";
+import { sfx } from "./sound";
+import { $, clock, esc, logo, paint, vn } from "./ui";
+
+const app = $("#app");
+const COLORS = ["#f58b80", "#8fc1f5", "#ffd766", "#9bd3a2", "#dcb0e6", "#ffb98a"];
+type Msg<T extends ServerMsg["t"]> = Extract<ServerMsg, { t: T }>;
+
+let net: Net | null = null;
+let race: Race | null = null;
+let pin = new URLSearchParams(location.search).get("pin")?.replace(/\D/g, "").slice(0, 6) ?? "";
+let code = "";
+let name = "";
+let view: "join" | "lobby" | "play" | "over" = "join";
+let tick: StudentTick | null = null;
+let q: Msg<"q"> | null = null;
+let result: Msg<"result"> | null = null;
+let picked = -1;
+let nextTimer = 0;
+let myVote = -1;
+let news = "", newsUntil = 0;
+
+const remember = (p: string) => { try { return localStorage.getItem(`ma-${p}`) ?? ""; } catch { return ""; } };
+const keep = (p: string, c: string | null) => { try { c ? localStorage.setItem(`ma-${p}`, c) : localStorage.removeItem(`ma-${p}`); } catch { /* máy chặn lưu trữ thì em gõ mã khi vào lại */ } };
+
+function toast(text: string, ok = false) {
+  document.querySelector(".toast")?.remove();
+  const el = Object.assign(document.createElement("div"), { className: `toast${ok ? " ok" : ""}`, textContent: text });
+  el.setAttribute("role", "status");
+  document.body.append(el);
+  setTimeout(() => el.remove(), 2400);
+}
+
+// ---- Vào phòng ----
+function showJoin(error = "", byCode = false) {
+  view = "join";
+  net?.close(); net = null; race?.destroy(); race = null; tick = q = result = null;
+  clearTimeout(nextTimer);
+  app.className = "scene join";
+  delete app.dataset.html;
+  app.innerHTML = `${logo()}
+  <form class="plate" novalidate>
+    ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
+    <label class="field">Mã phòng<input class="code" type="text" name="pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 số" value="${esc(pin)}"></label>
+    ${byCode
+      ? `<label class="field">Mã 4 số của em<input class="code" type="text" name="code" inputmode="numeric" autocomplete="off" maxlength="4"></label>`
+      : `<label class="field">Tên của em<input type="text" name="name" autocomplete="off" maxlength="20" value="${esc(name)}"></label>`}
+    <button class="btn main big">Vào chơi</button>
+    <button type="button" class="link" data-swap>${byCode ? "Em chưa vào phòng này lần nào" : "Em bị thoát ra, vào lại bằng mã 4 số"}</button>
+  </form>`;
+  const form = $<HTMLFormElement>("form");
+  const inputs = [...form.querySelectorAll("input")];
+  (inputs.find((i) => !i.value) ?? inputs[1]).focus();
+  $("[data-swap]").onclick = () => { pin = inputs[0].value; showJoin("", !byCode); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    pin = inputs[0].value.replace(/\D/g, "");
+    const v = inputs[1].value.trim();
+    if (!byCode) name = v;
+    if (pin.length !== 6) return showJoin("Mã phòng gồm 6 số, em xem trên màn hình lớn nhé.", byCode);
+    if (!v) return showJoin(byCode ? "Em nhập mã 4 số của mình nhé." : "Em nhập tên đã nhé.", byCode);
+    $<HTMLButtonElement>("form .main").disabled = true;
+    try {
+      const r = await fetch(`/api/rooms/${pin}`);
+      if (r.status === 404) return showJoin("Không có phòng này. Em kiểm tra lại mã phòng nhé.", byCode);
+    } catch { return showJoin("Máy em chưa vào được mạng. Em thử lại nhé.", byCode); }
+    code = byCode ? v : "";
+    connect();
+  };
+}
+
+function connect() {
+  net?.close();
+  net = new Net(pin, () => (code ? { t: "hello", role: "student", code } : { t: "hello", role: "student", name }), on, (online) => {
+    document.querySelector(".offline")?.remove();
+    if (!online && view !== "join") document.body.insertAdjacentHTML("beforeend", `<p class="offline" role="alert">Mất mạng, đang nối lại… Xu của em vẫn còn.</p>`);
+  });
+}
+
+function on(m: ServerMsg) {
+  if (m.t === "you") { code = m.code; name = m.name; keep(pin, code); view = "lobby"; return; }
+  if (m.t === "bye") { keep(pin, null); return showJoin(m.text, false); }
+  if (m.t === "toast") {
+    if (m.item === "code") { keep(pin, null); return showJoin(m.text, code !== ""); }
+    toast(m.text, m.ok);
+    if (m.ok && m.item) sfx(m.item === "engine" || m.item === "treads" ? "buy" : m.item);
+    return;
+  }
+  if (m.t === "q") {
+    if (q?.n === m.n) return;
+    if (result?.ok) { const hold = m; nextTimer = window.setTimeout(() => ask(hold), 700); } // kịp thấy mình đúng
+    else ask(m);
+    return;
+  }
+  if (m.t === "result") {
+    result = m;
+    sfx(m.ok ? "right" : "wrong");
+    drawAsk();
+    if (m.ok) { const c = $(".coins"); c?.classList.remove("bump"); void c?.offsetWidth; c?.classList.add("bump"); }
+    else { clearTimeout(nextTimer); nextTimer = window.setTimeout(() => net?.send({ t: "next" }), m.wait * 1000); }
+    return;
+  }
+  if (m.t === "tick" && "me" in m) { tick = m; onTick(); }
+}
+function ask(m: Msg<"q">) { q = m; result = null; picked = -1; drawAsk(); $(".pane.asking")?.scrollTo(0, 0); }
+
+function onTick() {
+  const t = tick!;
+  if (t.phase === "ended") return showOver();
+  if (t.phase === "lobby") return showLobby();
+  if (view !== "play") showPlay();
+  for (const e of t.ev) {
+    if (e.team === t.car.id || e.to === t.car.id || e.team === undefined) {
+      news = e.text; newsUntil = Date.now() + 4000;
+      if (e.k === "boom" || e.k === "mud" || e.k === "block" || e.k === "storm" || e.k === "fork" || e.k === "start" || e.k === "engine") sfx(e.k);
+      if ((e.k === "boom" || e.k === "mud") && e.to === t.car.id) navigator.vibrate?.(200);
+    }
+  }
+  if (!t.fork) myVote = -1;
+  race!.update({ ...t, cars: [t.car] });
+  paint($(".hud"), `<span>Hạng <b>${t.me.rank}</b>/${t.me.of}</span><span class="time num" role="timer">${t.paused ? "Tạm dừng" : clock(t.left)}</span><span class="coins num" aria-label="${t.me.coins} xu">${ICONS.coin}${vn(t.me.coins)}</span>`);
+  $(".spd").textContent = `${t.car.speed} km/h`;
+  $(".pos").textContent = t.mode === "team" ? `${t.car.name}: thứ ${t.car.rank}/${t.rivals.length + 1}` : `Thứ ${t.car.rank}/${t.me.of}`;
+  $(".news").hidden = Date.now() > newsUntil;
+  $(".news").textContent = news;
+  drawAsk();
+  drawShop();
+}
+
+function showLobby() {
+  view = "lobby";
+  app.className = "scene join";
+  const c = tick!.car;
+  paint(app, `<div class="lobby-car">${tankSVG({ color: c.color, engine: 0, treads: 0 })}</div>
+  <section class="plate over"><h2>Chào ${esc(name)}!</h2>${tick!.mode === "team" ? `<p class="team-tag" style="--c:${c.color}">Em thuộc ${esc(c.name)}</p>` : ""}
+  <div class="mycode"><span>Mã của em</span><b>${code}</b><span>Nhớ mã này. Lỡ bị thoát, em gõ mã để vào lại.</span></div>
+  <p class="muted">Chờ thầy cô bấm bắt đầu nhé.</p></section>`);
+}
+
+// ---- Đang chơi ----
+function showPlay() {
+  view = "play";
+  app.className = "play";
+  delete app.dataset.html;
+  app.innerHTML = `<header class="hud"></header>
+  <div class="strip"><canvas aria-hidden="true"></canvas><span class="tag spd num"></span><span class="tag pos"></span><p class="news" role="status" hidden></p></div>
+  <div class="stage two"><section class="pane asking" aria-label="Câu hỏi"></section><section class="pane shopping" aria-label="Cửa hàng" hidden></section></div>
+  <nav class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="asking">Câu hỏi</button><button role="tab" aria-selected="false" data-tab="shopping">Cửa hàng<span class="can" hidden></span></button></nav>`;
+  race?.destroy();
+  race = new Race($<HTMLCanvasElement>("canvas"), { onlyCar: tick!.car.id });
+  for (const b of app.querySelectorAll<HTMLElement>("[data-tab]")) b.onclick = () => tab(b.dataset.tab!);
+}
+function tab(to: string) {
+  for (const b of app.querySelectorAll<HTMLElement>("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === to));
+  for (const p of app.querySelectorAll<HTMLElement>(".pane")) p.hidden = !p.classList.contains(to);
+}
+
+function drawAsk() {
+  const box = document.querySelector<HTMLElement>(".pane.asking");
+  if (!box || !tick) return;
+  const t = tick;
+  if (t.paused) return paint(box, `<div class="ask"><div class="verdict"><b>Thầy cô đang tạm dừng trận</b><span>Em nhìn lên bảng nhé.</span></div></div>`);
+  if (t.fork && !t.fork.resolved) {
+    paint(box, `<div class="fork"><h2>Ngã rẽ bí ẩn! Đội em chọn đường nào?</h2><p>Còn ${t.fork.left} giây để bỏ phiếu.</p>${t.fork.opts.map((o, i) => `<button class="btn" data-vote="${i}" aria-pressed="${myVote === i}"><b>${esc(o.name)}</b><span>${esc(o.hint)}</span></button>`).join("")}</div>`);
+    return;
+  }
+  const storm = t.storm === null ? "" : t.car.stormShield
+    ? `<p class="storm-note">Lá chắn đang bật, bão không làm chậm xe.</p>`
+    : `<p class="storm-note">${t.car.inStorm ? "Xe đang trong bão!" : "Bão đang đuổi tới!"} Cả đội đúng liên tiếp ${t.car.need} câu để bật lá chắn<span class="dots" aria-label="đã đúng ${t.car.streak}">${Array.from({ length: t.car.need }, (_, i) => `<i class="${i < t.car.streak ? "on" : ""}"></i>`).join("")}</span></p>`;
+  if (!q) return paint(box, `${storm}<div class="ask"><div class="verdict"><b>Đang lấy câu hỏi…</b></div></div>`);
+  const r = result && result.n === q.n ? result : null;
+  const opts = q.opts.map((o, i) => {
+    const cls = !r ? (picked === i ? "" : picked >= 0 ? "dim" : "") : i === r.correct ? "right" : i === picked ? "wrong" : "dim";
+    return `<button class="opt ${cls}" style="--c:${COLORS[i]}" data-pick="${i}" ${picked >= 0 ? "disabled" : ""}><i>${"ABCDEF"[i]}</i><span>${esc(o)}</span></button>`;
+  }).join("");
+  const verdict = !r ? "" : r.ok ? `<div class="verdict good" role="status"><b>Đúng rồi! +${r.gain} xu</b></div>`
+    : `<div class="verdict" role="status"><b>Chưa đúng. Đáp án là ${"ABCDEF"[r.correct]}: ${esc(q.opts[r.correct])}</b>${r.explain ? `<span>${esc(r.explain)}</span>` : ""}<div class="bar wait" style="--s:${r.wait}s"><i></i></div><span class="muted">Câu tiếp theo sau ${r.wait} giây</span></div>`;
+  paint(box, `${storm}<div class="ask"><p class="text">${esc(q.text)}</p>${r && !r.ok ? verdict : ""}<div class="opts">${opts}</div>${r?.ok ? verdict : ""}</div>`);
+}
+
+function status(id: ItemId): { ok: boolean; text: string } {
+  const t = tick!, c = t.car, it = ITEMS[id];
+  if (id === "engine" || id === "treads") {
+    if (it.max && c[id] >= it.max) return { ok: false, text: "Đã tối đa" };
+    return t.me.coins > 0 ? { ok: true, text: t.mode === "team" ? "Bấm để góp xu" : "Bấm để nạp xu" } : { ok: false, text: "Chưa có xu" };
+  }
+  if (id === "shield" && c.shield) return { ok: false, text: "Đang có khiên" };
+  if (id === "repair" && !c.slow) return { ok: false, text: "Xe đang tốt" };
+  if (c.ready[id]) return { ok: false, text: `Hồi sau ${c.ready[id]} giây` };
+  if (id === "mud" && !t.rivals.length) return { ok: false, text: "Không có xe khác" };
+  if (id === "mine" && c.route) return { ok: false, text: "Đang trong ngã rẽ" };
+  if (id === "mine" && c.last) return { ok: false, text: "Không có xe phía sau" };
+  if (t.me.coins < it.price) return { ok: false, text: `Còn thiếu ${it.price - t.me.coins} xu` };
+  return { ok: true, text: "Mua được" };
+}
+function drawShop() {
+  const box = document.querySelector<HTMLElement>(".pane.shopping");
+  if (!box || !tick) return;
+  const t = tick, c = t.car;
+  const ids = Object.keys(ITEMS) as ItemId[];
+  const can = ids.filter((i) => i !== "engine" && i !== "treads" && status(i).ok).length;
+  const badge = $(".can");
+  badge.hidden = !can; badge.textContent = String(can);
+  const card = (id: ItemId) => {
+    const it = ITEMS[id], s = status(id), up = id === "engine" || id === "treads";
+    const full = up ? c.prices[id] : it.price;
+    return `<button class="item" data-buy="${id}" aria-disabled="${!s.ok || t.paused}"><span class="top">${ICONS[id]}<span class="price">${ICONS.coin}${up ? (it.max && c[id] >= it.max ? "" : `${c.fund[id]}/${full}`) : full}</span></span><b>${it.name}${up ? ` cấp ${c[id]}` : ""}</b><span>${it.desc}</span>${up ? `<span class="bar" style="--p:${c.fund[id] / full}"><i></i></span>` : ""}<span class="state">${s.text}</span></button>`;
+  };
+  paint(box, `<div class="shop">${c.last ? `<p class="storm-note">Xe em đang ở cuối: tên lửa, bùn và mìn mạnh hơn 30%.</p>` : ""}<h2>${t.mode === "team" ? "Cả đội cùng góp" : "Nâng cấp xe"}</h2><div class="grid">${card("engine")}${card("treads")}</div><h2>Dùng ngay</h2><div class="grid">${(["rocket", "mud", "mine", "shield", "repair"] as ItemId[]).map(card).join("")}</div></div>`);
+}
+
+function chooseTarget() {
+  const t = tick!;
+  const d = document.createElement("dialog");
+  d.innerHTML = `<h2>Bắn bùn vào xe nào?</h2><div class="targets">${t.rivals.map((r) => {
+    const why = r.route !== t.car.route ? "đi ngả khác" : r.immune ? "đang miễn đòn" : r.shield ? "có khiên" : "";
+    return `<button class="btn" data-id="${r.id}" ${why && why !== "có khiên" ? "disabled" : ""}><span class="team-tag" style="--c:${r.color}">${r.rank}. ${esc(r.name)}</span>${why ? `<small>(${why})</small>` : ""}</button>`;
+  }).join("")}<button class="link" data-id="">Thôi</button></div>`;
+  d.onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");
+    if (b?.dataset.id) net?.send({ t: "buy", item: "mud", target: Number(b.dataset.id) });
+    if (b || e.target === d) d.close();
+  };
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  d.showModal();
+}
+
+function pick(i: number) {
+  if (!q || picked >= 0 || i >= q.opts.length || tick?.paused || (tick?.fork && !tick.fork.resolved)) return;
+  picked = i;
+  net?.send({ t: "answer", n: q.n, choice: i });
+  drawAsk();
+}
+app.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pick],[data-buy],[data-vote],[data-again]");
+  if (!el) return;
+  const { pick: p, buy, vote } = el.dataset;
+  if (p !== undefined) pick(Number(p));
+  else if (vote !== undefined) { myVote = Number(vote); net?.send({ t: "vote", choice: myVote }); drawAsk(); }
+  else if (buy) {
+    const s = status(buy as ItemId);
+    if (tick?.paused) return;
+    if (!s.ok) toast(s.text);
+    else if (buy === "mud") chooseTarget();
+    else net?.send({ t: "buy", item: buy });
+  } else { pin = ""; code = ""; showJoin(); }
+});
+addEventListener("keydown", (e) => {
+  if (view !== "play" || e.repeat || document.querySelector("dialog[open]")) return;
+  const i = "123456".indexOf(e.key) >= 0 ? "123456".indexOf(e.key) : "abcdef".indexOf(e.key.toLowerCase());
+  if (i >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey) pick(i);
+});
+
+function showOver() {
+  if (view === "over") return;
+  view = "over";
+  race?.destroy(); race = null;
+  document.querySelector("dialog[open]")?.remove();
+  sfx("end");
+  const t = tick!, n = t.me.ok + t.me.bad;
+  app.className = "scene join";
+  paint(app, `<div class="lobby-car">${tankSVG({ color: t.car.color, engine: t.car.engine, treads: t.car.treads })}</div>
+  <section class="plate over"><h2>${t.car.rank === 1 ? "Chiến thắng!" : "Hết trận rồi!"}</h2>
+  ${t.mode === "team" ? `<p>${esc(t.car.name)} về thứ <b>${t.car.rank}</b>, đi được ${vn(t.car.dist)} km.</p>` : `<p>Em đi được ${vn(t.car.dist)} km.</p>`}
+  <div><p>Hạng của em</p><p class="rank">${t.me.rank}</p><p class="muted">trên ${t.me.of} bạn</p></div>
+  <div class="stats"><div><b>${t.me.ok}</b>câu đúng</div><div><b>${n ? Math.round((t.me.ok / n) * 100) : 0}%</b>tỉ lệ đúng</div><div><b>${vn(t.me.earned)}</b>xu kiếm được</div></div>
+  <button class="btn" data-again>Vào phòng khác</button></section>`);
+  keep(pin, null);
+}
+
+// Quét lại mã QR hoặc tải lại trang: có mã cũ thì vào thẳng.
+code = pin.length === 6 ? remember(pin) : "";
+if (code) {
+  showLoading();
+  connect();
+} else showJoin();
+function showLoading() { app.className = "scene join"; app.innerHTML = `${logo()}<p class="plate">Đang vào lại phòng ${esc(pin)}…</p>`; }
