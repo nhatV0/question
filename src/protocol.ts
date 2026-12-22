@@ -1,5 +1,6 @@
-import type { RouteId } from "./config";
-import type { AnswerResult, GameEvent, Mode } from "./engine";
+import type { FishId, Game, RouteId } from "./config";
+import type { GameEvent, Mode } from "./engine";
+import type { CatchResult, Fisher } from "./fish";
 
 /** Trình duyệt → máy chủ */
 export type ClientMsg =
@@ -19,10 +20,11 @@ export type CarView = {
   route: RouteId | null; inStorm: boolean; stormShield: boolean;
 };
 export type ForkView = { opts: { name: string; hint: string }[]; left: number; resolved: boolean };
-export type World = {
-  t: "tick"; phase: "lobby" | "running" | "ended"; paused: boolean; mode: Mode;
-  left: number; track: number; fork: ForkView | null; storm: number | null; ev: GameEvent[];
+/** Phần chung của mọi trò. */
+export type BaseWorld = {
+  t: "tick"; game: Game; phase: "lobby" | "running" | "ended"; paused: boolean; mode: Mode; left: number; ev: GameEvent[];
 };
+export type World = BaseWorld & { game: "race"; track: number; fork: ForkView | null; storm: number | null };
 export type StudentTick = World & {
   me: { coins: number; earned: number; ok: number; bad: number; rank: number; of: number };
   car: CarView & { rank: number; members: number; prices: Record<string, number>; fund: Record<string, number>; ready: Record<string, number>; streak: number; need: number; last: boolean };
@@ -35,23 +37,36 @@ export type ScreenTick = World & {
   mines: { id: number; pos: number }[];
   top: { name: string; score: number; color: string; rank: number }[];
 };
-export type HostTick = World & {
+export type FishTick = BaseWorld & {
+  game: "fish";
+  me: StudentTick["me"] & Pick<Fisher, "color" | "rod" | "bucket" | "bait" | "caught"> & { tangled: number; lucky: boolean; prices: { rod: number | null; bucket: number | null } };
+  team: { id: number; name: string; rank: number; of: number; score: number; ready: number } | null;
+  foes: { id: number; name: string; color: string; rank: number; score: number }[];
+};
+export type FishScreenTick = BaseWorld & {
+  game: "fish"; pin: string; count: number; names: string[];
+  boats: { name: string; color: string; rank: number; score: number; rod: number }[];
+  top: ScreenTick["top"]; splash: FishId[];
+};
+export type HostTick = BaseWorld & {
   pin: string; minutes: number;
-  cars: { name: string; color: string; dist: number; rank: number }[];
-  players: { id: string; name: string; team: string; color: string; online: boolean; ok: number; bad: number; earned: number; rank: number }[];
+  /** Đội, hoặc 5 em dẫn đầu. score là km ở trò 1, là xu ở trò 2. */
+  standings: { name: string; color: string; score: number; rank: number }[];
+  players: { id: string; name: string; team: string; color: string; online: boolean; ok: number; bad: number; coins: number; earned: number; rank: number }[];
   hard: { qi: number; ok: number; total: number }[];
 };
 export type ServerMsg =
-  | StudentTick | ScreenTick | HostTick
+  | StudentTick | ScreenTick | FishTick | FishScreenTick | HostTick
   | { t: "you"; code: string; name: string }
   | { t: "q"; n: number; text: string; opts: string[] }
-  | ({ t: "result"; n: number } & AnswerResult)
+  | ({ t: "result"; n: number } & CatchResult)
   | { t: "toast"; ok: boolean; text: string; item?: string }
   | { t: "bye"; text: string; retry: boolean };
 
 export type Report = {
-  mode: Mode; minutes: number; playedSecs: number;
-  teams: { name: string; dist: number; rank: number }[];
-  players: { id: string; name: string; team: string; ok: number; bad: number; earned: number; rank: number; log: [number, 0 | 1][] }[];
+  game: Game; mode: Mode; minutes: number; playedSecs: number;
+  /** score là km ở trò 1, là xu trung bình mỗi bạn ở trò 2. */
+  teams: { name: string; score: number; rank: number }[];
+  players: { id: string; name: string; team: string; ok: number; bad: number; coins: number; earned: number; rank: number; log: [number, 0 | 1][] }[];
   questions: { text: string; answer: string }[];
 };

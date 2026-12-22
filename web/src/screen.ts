@@ -1,6 +1,10 @@
-import type { ScreenTick, ServerMsg } from "../../src/protocol";
+import type { FishScreenTick, ScreenTick, ServerMsg } from "../../src/protocol";
 import { renderSVG } from "uqr";
 import { podiumSVG, tankSVG } from "./art";
+import { fishSVG } from "./brand/lake";
+import { personSVG } from "./brand/people";
+import { looks } from "./fish-student";
+import { Lake } from "./lake-screen";
 import { Net } from "./net";
 import { Race } from "./race";
 import { sfx, soundOn, toggleSound } from "./sound";
@@ -9,6 +13,7 @@ import { $, clock, esc, logo, paint, UI, vn } from "./ui";
 const app = $("#app");
 const pin = new URLSearchParams(location.search).get("pin")?.replace(/\D/g, "") ?? "";
 let race: Race | null = null;
+let lake: Lake | null = null;
 let phase = "";
 let feed: { text: string; until: number }[] = [];
 let banner: { html: string; cls: string; until: number } | null = null;
@@ -29,17 +34,18 @@ if (pin.length === 6) {
 
 function on(m: ServerMsg) {
   if (m.t === "bye") { race?.destroy(); say(m.text); }
-  if (m.t !== "tick" || !("cars" in m) || !("top" in m)) return;
+  if (m.t !== "tick" || !("top" in m)) return;
   if (m.phase === "lobby") lobby(m);
+  else if (m.game === "fish") { if (m.phase === "running") fishing(m); else endedFish(m); }
   else if (m.phase === "running") running(m);
   else ended(m);
   phase = m.phase;
 }
 
-function lobby(m: ScreenTick) {
+function lobby(m: ScreenTick | FishScreenTick) {
   if (phase !== "lobby") {
     app.className = "";
-    app.innerHTML = `<div class="wall">${logo()}<div class="qr">${renderSVG(`${location.origin}/?pin=${pin}`, { border: 1 })}</div><div class="how"><p>Quét mã QR, hoặc vào</p><p class="url">${esc(location.host)}</p><p>rồi gõ mã phòng</p><p class="pin">${pin}</p></div><h2></h2><ul class="names"></ul></div>`;
+    app.innerHTML = `<div class="wall">${logo("h1", m.game)}<div class="qr">${renderSVG(`${location.origin}/?pin=${pin}`, { border: 1 })}</div><div class="how"><p>Quét mã QR, hoặc vào</p><p class="url">${esc(location.host)}</p><p>rồi gõ mã phòng</p><p class="pin">${pin}</p></div><h2></h2><ul class="names"></ul></div>`;
   }
   $("h2").textContent = m.count ? `${m.count} bạn đã vào` : "Chờ các bạn vào phòng";
   $(".names").classList.toggle("many", m.count > 28);
@@ -70,8 +76,42 @@ function running(m: ScreenTick) {
     + [...m.cars].sort((a, b) => a.dist - b.dist).map((c) => `<span class="dot" style="--c:${c.color};left:${Math.min(100, (c.dist / m.track) * 100)}%" title="${esc(c.name)}"></span>`).join(""));
   paint($(".feed"), feed.map((f) => `<li>${esc(f.text)}</li>`).join(""));
   paint($(".best"), best(m));
-  if (m.paused) paint($(".slot"), `<div class="banner">Tạm dừng<small>Cả lớp nghe thầy cô giảng nhé</small></div>`);
-  else paint($(".slot"), banner && banner.until > now ? `<div class="banner ${banner.cls}">${banner.html}</div>` : "");
+  showBanner(m.paused);
+}
+function showBanner(paused: boolean) {
+  if (paused) paint($(".slot"), `<div class="banner">Tạm dừng<small>Cả lớp nghe thầy cô giảng nhé</small></div>`);
+  else paint($(".slot"), banner && banner.until > Date.now() ? `<div class="banner ${banner.cls}">${banner.html}</div>` : "");
+}
+
+// ---- Trò Câu cá ----
+function fishing(m: FishScreenTick) {
+  if (phase !== "running") {
+    app.className = "";
+    app.innerHTML = `<div class="race lake"><header class="head"><p class="time num"></p><p class="goal">${m.mode === "team" ? "Đội nào giàu nhất khi hết giờ thì thắng" : "Ai giàu nhất khi hết giờ thì thắng"}</p><p class="pin"><small>Mã phòng</small>${pin}</p></header><div class="arena"><div class="water"></div><ul class="feed"></ul><aside class="best"></aside><div class="slot"></div></div></div>`;
+    lake = new Lake($(".water"));
+  }
+  const now = Date.now();
+  for (const e of m.ev) {
+    sfx(e.k);
+    if (e.k === "legend") banner = { html: `<span class="prize">${fishSVG(e.fish!)}</span>${esc(e.text)}`, cls: "legend", until: now + 4500 };
+    else if (e.k === "start") banner = { html: "Thả câu thôi!", cls: "", until: now + 2500 };
+    else feed.push({ text: e.text, until: now + 6000 });
+  }
+  feed = feed.filter((f) => f.until > now).slice(-4);
+  lake!.update(m);
+  $(".time").textContent = clock(m.left);
+  paint($(".feed"), feed.map((f) => `<li>${esc(f.text)}</li>`).join(""));
+  paint($(".best"), rich(m, "h2"));
+  showBanner(m.paused);
+}
+const rich = (m: FishScreenTick, h: "h2" | "h3") => `<${h}>Top 5 giàu nhất</${h}><ol>${m.top.map((p) => `<li data-r="${p.rank}" style="--c:${p.color}"><span class="n">${esc(p.name)}</span><span class="num">${vn(p.score)} xu</span></li>`).join("")}</ol>`;
+function endedFish(m: FishScreenTick) {
+  if (phase === "ended") return;
+  lake = null;
+  if (phase) sfx("end");
+  const spot = (i: number) => { const b = m.boats[i]; return b ? `<div class="angler p${i + 1}">${personSVG({ ...looks(b.name, "happy"), color: b.color, pose: "cheer" }, false)}<span>${esc(b.name)}<br>${vn(b.score)} xu${m.mode === "team" ? " mỗi bạn" : ""}</span></div>` : ""; };
+  app.className = "";
+  app.innerHTML = `<div class="scene final"><h2>${esc(m.boats[0]?.name ?? "")} giàu nhất hồ!</h2><div class="podium">${podiumSVG}${spot(0)}${spot(1)}${spot(2)}</div><section class="plate">${rich(m, "h3")}<p class="muted" style="font-size:2.2vh;margin-top:1.5vh">Thứ hạng của từng bạn hiện trên máy của bạn đó.</p></section></div>`;
 }
 const best = (m: ScreenTick) => `<h2>${m.mode === "team" ? "Top 5 kiếm xu" : "Top 5 đường đua"}</h2><ol>${m.top.map((p) => `<li data-r="${p.rank}" style="--c:${p.color}"><span class="n">${esc(p.name)}</span><span class="num">${vn(p.score)}${m.mode === "team" ? "" : " km"}</span></li>`).join("")}</ol>`;
 

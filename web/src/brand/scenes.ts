@@ -30,6 +30,12 @@ const MAP = ["ggssssgg", "ggsrrsgg", "ssswwsss", "srwwwwrs", "srwwwwrs", "ssswws
 const KIND: Record<string, TileKind> = { g: "grass", s: "sand", r: "stone", w: "water" };
 /** Tọa độ màn hình của tâm ô (i sang phải xuống, j sang trái xuống). */
 const iso = (i: number, j: number): [number, number] => [640 + (i - j) * 72, 118 + (i + j) * 36];
+/** Nền hồ không có thuyền và cá, cho trang web đặt vật thể chuyển động lên trên. Mặt nước ba lớp: 366, 470, 580. */
+export const lakeBackSVG = () => svg(1280, 720, sky("troiho", 330) + hills(330) + flat("M0 330 H1280 V372 H0Z", C.sand) + stroke("M0 330 H1280", 5) +
+  place(cactusSVG, 398, 232, 74) + place(rockSVG, 806, 276, 84) + place(cactusSVG, 1130, 240, 66) + flat("M0 366 H1280 V720 H0Z", C.water) + flat("M0 480 Q320 460 640 480 T1280 480 V720 H0Z", LAKE_MID) + flat("M0 580 Q320 600 640 580 T1280 580 V720 H0Z", C.waterD) + stroke("M0 366 H1280", 6) +
+  place(reedSVG, 6, 290, 84) + place(reedSVG, 1196, 284, 88, true) + [[250, 400], [610, 396], [1010, 404], [120, 520], [760, 512], [1100, 528]].map(([x, y]) => stroke(`M${x} ${y} Q${x + 20} ${y - 8} ${x + 40} ${y} T${x + 80} ${y}`, 5, C.waterL)).join(""));
+export const LAKE_MID = "#358a9c";
+
 export const mapSceneSVG = () => {
   const n = MAP.length;
   const ground = MAP.flatMap((row, j) => [...row].map((k, i) => { const [x, y] = iso(i, j); return { z: i + j, s: at(x - 72, y - 36, tileBody(KIND[k], j === n - 1, i === n - 1), "scale(1.125)") }; })).sort((a, b) => a.z - b.z).map((o) => o.s).join("");
