@@ -1,9 +1,10 @@
-import type { FishScreenTick, ScreenTick, ServerMsg } from "../../src/protocol";
+import type { FishScreenTick, IsleScreenTick, ScreenTick, ServerMsg } from "../../src/protocol";
 import { renderSVG } from "uqr";
 import { podiumSVG, tankSVG } from "./art";
 import { fishSVG } from "./brand/lake";
 import { personSVG } from "./brand/people";
 import { looks } from "./fish-student";
+import { boards, finalHTML, rollHTML, World } from "./isle-screen";
 import { Lake } from "./lake-screen";
 import { Net } from "./net";
 import { Race } from "./race";
@@ -14,6 +15,7 @@ const app = $("#app");
 const pin = new URLSearchParams(location.search).get("pin")?.replace(/\D/g, "") ?? "";
 let race: Race | null = null;
 let lake: Lake | null = null;
+let world: World | null = null;
 let phase = "";
 let feed: { text: string; until: number }[] = [];
 let banner: { html: string; cls: string; until: number } | null = null;
@@ -33,16 +35,18 @@ if (pin.length === 6) {
 } else say("Hãy mở màn hình chiếu từ trang giáo viên.");
 
 function on(m: ServerMsg) {
-  if (m.t === "bye") { race?.destroy(); say(m.text); }
+  if (m.t === "bye") { race?.destroy(); world?.destroy(); say(m.text); }
+  if (m.t === "map") (world ??= new World()).load(m);
   if (m.t !== "tick" || !("top" in m)) return;
   if (m.phase === "lobby") lobby(m);
   else if (m.game === "fish") { if (m.phase === "running") fishing(m); else endedFish(m); }
+  else if (m.game === "isle") { if (m.phase === "running") settling(m); else endedIsle(m); }
   else if (m.phase === "running") running(m);
   else ended(m);
   phase = m.phase;
 }
 
-function lobby(m: ScreenTick | FishScreenTick) {
+function lobby(m: ScreenTick | FishScreenTick | IsleScreenTick) {
   if (phase !== "lobby") {
     app.className = "";
     app.innerHTML = `<div class="wall">${logo("h1", m.game)}<div class="qr">${renderSVG(`${location.origin}/?pin=${pin}`, { border: 1 })}</div><div class="how"><p>Quét mã QR, hoặc vào</p><p class="url">${esc(location.host)}</p><p>rồi gõ mã phòng</p><p class="pin">${pin}</p></div><h2></h2><ul class="names"></ul></div>`;
@@ -81,6 +85,39 @@ function running(m: ScreenTick) {
 function showBanner(paused: boolean) {
   if (paused) paint($(".slot"), `<div class="banner">Tạm dừng<small>Cả lớp nghe thầy cô giảng nhé</small></div>`);
   else paint($(".slot"), banner && banner.until > Date.now() ? `<div class="banner ${banner.cls}">${banner.html}</div>` : "");
+}
+
+// ---- Trò Thế giới hậu tận thế ----
+function settling(m: IsleScreenTick) {
+  if (phase !== "running") {
+    app.className = "";
+    app.innerHTML = `<div class="race isles"><header class="head"><p class="time num"></p><div class="season"></div><p class="pin"><small>Mã phòng</small>${pin}</p></header><div class="arena"><canvas></canvas><ul class="feed"></ul><aside class="best"></aside><aside class="best low"></aside><div class="slot"></div></div></div>`;
+    (world ??= new World()).mount($<HTMLCanvasElement>("canvas"));
+  }
+  const now = Date.now();
+  for (const e of m.ev) {
+    sfx(e.k);
+    if (e.k === "season") { const [a, b] = e.text.split(": "); banner = { html: `${esc(a)} tới rồi!<small>${esc(b)}</small>`, cls: "", until: now + 4500 }; }
+    else if (e.k === "storm") banner = { html: `Bão sắp tới!<small>Ô ven biển có tường che thì không sao</small>`, cls: "green", until: now + 6000 };
+    else if (e.k === "start") banner = { html: esc(e.text), cls: "", until: now + 2500 };
+    else if (e.k !== "roll") feed.push({ text: e.text, until: now + 6000 });
+  }
+  feed = feed.filter((f) => f.until > now).slice(-4);
+  world!.update(m);
+  $(".time").textContent = clock(m.left);
+  paint($(".feed"), feed.map((f) => `<li>${esc(f.text)}</li>`).join(""));
+  const [high, low] = boards(m);
+  paint($(".best"), high);
+  $(".best.low").hidden = !low;
+  paint($(".best.low"), low);
+  if (m.roll && !m.paused) paint($(".slot"), rollHTML(m)); else showBanner(m.paused);
+}
+function endedIsle(m: IsleScreenTick) {
+  if (phase === "ended") return;
+  world?.destroy(); world = null;
+  if (phase) sfx("end");
+  app.className = "";
+  app.innerHTML = finalHTML(m);
 }
 
 // ---- Trò Câu cá ----

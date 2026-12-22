@@ -4,12 +4,29 @@ import { ITEMS, MAX_PLAYERS, ROUTES, type Game, type ItemId } from "./config";
 import * as E from "./engine";
 import * as F from "./fish";
 import { fishViews } from "./fish-view";
+import * as I from "./isle";
+import type { Tool } from "./isle-map";
+import { isleMap, isleViews } from "./isle-view";
 import type { BaseWorld, CarView, ClientMsg, HostTick, Report, ScreenTick, ServerMsg, StudentTick, World } from "./protocol";
 
 const HOUR = 3600_000;
 const SAVE_EVERY = 3; // giây
-type AnyState = E.State | F.FishState;
+type AnyState = E.State | F.FishState | I.IsleState;
 const isFish = (s: AnyState): s is F.FishState => s.game === "fish";
+const isIsle = (s: AnyState): s is I.IsleState => s.game === "isle";
+/** Những việc trò nào cũng có, cùng tên trong cả ba file luật. */
+type Rules = {
+  newGame(mode: E.Mode, minutes: number, seed: number): AnyState;
+  join(s: AnyState, id: string, name: string): E.Player;
+  leave(s: AnyState, id: string): void;
+  start(s: AnyState): void;
+  finish(s: AnyState): void;
+  advance(s: AnyState, dt: number): void;
+  answer(s: AnyState, p: E.Player, n: number, choice: number, qs: E.Question[]): F.CatchResult | I.WorkResult | null;
+  playerRanks(s: AnyState): { p: E.Player; rank: number }[];
+};
+const RULES = { race: E, fish: F, isle: I } as unknown as Record<Game, Rules>;
+const rulesOf = (s: AnyState) => RULES[s.game ?? "race"];
 type Attach = { role: "new" | "student" | "host" | "screen"; id?: string; tries: number };
 
 export class Room extends DurableObject<Env> {
@@ -40,7 +57,7 @@ export class Room extends DurableObject<Env> {
   /** Trả về null nếu mã PIN này đang có phòng khác dùng. */
   async create(pin: string, qs: E.Question[], mode: E.Mode, minutes: number, game: Game): Promise<string | null> {
     if (this.s) return null;
-    this.s = (game === "fish" ? F : E).newGame(mode, minutes, crypto.getRandomValues(new Uint32Array(1))[0]);
+    this.s = RULES[game].newGame(mode, minutes, crypto.getRandomValues(new Uint32Array(1))[0]);
     this.qs = qs;
     this.pin = pin;
     this.token = crypto.randomUUID();
@@ -60,9 +77,9 @@ export class Room extends DurableObject<Env> {
     const names = new Map(s.teams.map((x) => [x.id, x.name]));
     return {
       game: s.game ?? "race", mode: s.mode, minutes: s.minutes, playedSecs: Math.round(s.t),
-      teams: isFish(s) ? F.teamRanks(s).map(({ team, score, rank }) => ({ name: team.name, score, rank }))
+      teams: isFish(s) || isIsle(s) ? (isFish(s) ? F.teamRanks(s) : I.teamRanks(s)).map(({ team, score, rank }) => ({ name: team.name, score, rank }))
         : E.ranking(s).map((x, i) => ({ name: x.name, score: Math.round(x.dist), rank: i + 1 })),
-      players: ranksOf(s).map(({ p, rank }) => ({ id: p.id, name: p.name, team: names.get(p.team) ?? "", ok: p.ok, bad: p.bad, coins: p.coins, earned: p.earned, rank, log: p.log })),
+      players: rulesOf(s).playerRanks(s).map(({ p, rank }) => ({ id: p.id, name: p.name, team: names.get(p.team) ?? "", ok: p.ok, bad: p.bad, coins: p.coins, earned: p.earned, rank, log: p.log })),
       questions: this.qs.map((q) => ({ text: q.text, answer: q.options[q.correct] })),
     };
   }
@@ -121,6 +138,7 @@ export class Room extends DurableObject<Env> {
       send(ws, { t: "you", code: p.id, name: p.name });
       this.sendQuestion(ws, p);
     }
+    this.sendMap(ws);
     if (s.phase === "running") this.sendTick(ws);
     else this.broadcast();
   }
@@ -144,7 +162,8 @@ export class Room extends DurableObject<Env> {
     let id: string;
     do id = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000)); while (s.players[id]);
     try {
-      const p = isFish(s) ? F.join(s, id, name) : E.join(s, id, name);
+      const p = rulesOf(s).join(s, id, name);
+      if (isIsle(s) && s.mode === "solo" && s.phase === "running") this.sendMap(); // thêm một đảo mới
       this.save();
       return p;
     } catch (e) { this.bye(ws, (e as Error).message, false); return null; }
@@ -156,10 +175,11 @@ export class Room extends DurableObject<Env> {
       for (const ws of this.ctx.getWebSockets()) {
         if ((ws.deserializeAttachment() as Attach).id === m.id) this.bye(ws, "Thầy cô đã mời em ra khỏi phòng.", false);
       }
-      if (isFish(s)) F.leave(s, String(m.id)); else E.leave(s, String(m.id));
+      rulesOf(s).leave(s, String(m.id));
     } else if (m.t === "host") {
       if (m.do === "start") {
-        try { if (isFish(s)) F.start(s); else E.start(s); } catch (e) { return this.toHosts({ t: "toast", ok: false, text: (e as Error).message }); }
+        try { rulesOf(s).start(s); } catch (e) { return this.toHosts({ t: "toast", ok: false, text: (e as Error).message }); }
+        this.sendMap();
         for (const [ws, p] of this.students()) this.sendQuestion(ws, p);
       }
       if (m.do === "pause" && s.phase === "running") s.paused = true;
@@ -168,7 +188,7 @@ export class Room extends DurableObject<Env> {
         this.last = Date.now();
         for (const [ws, p] of this.students()) this.sendQuestion(ws, p);
       }
-      if (m.do === "end") { if (isFish(s)) F.finish(s); else E.finish(s); }
+      if (m.do === "end") rulesOf(s).finish(s);
       this.runClock();
     }
     this.save();
@@ -180,25 +200,42 @@ export class Room extends DurableObject<Env> {
     const p = s.players[id];
     if (!p) return;
     if (m.t === "next") return this.sendQuestion(ws, p);
-    if (m.t === "vote") return isFish(s) ? undefined : E.vote(s, p, m.choice);
+    if (m.t === "vote") return isFish(s) || isIsle(s) ? undefined : E.vote(s, p, m.choice);
     if (m.t === "answer") {
-      const r = isFish(s) ? F.answer(s, p as F.Fisher, m.n, Number(m.choice), this.qs) : E.answer(s, p, m.n, Number(m.choice), this.qs);
+      const r = rulesOf(s).answer(s, p, m.n, Number(m.choice), this.qs);
       if (r) send(ws, { t: "result", n: m.n, ...r });
       if (r?.ok) this.sendQuestion(ws, p);
       else if (!r) this.sendQuestion(ws, p); // máy em bị lệch câu: gửi lại câu hiện tại
       this.sendTick(ws);
     }
-    if (m.t === "buy") {
+    if (m.t === "job" && isIsle(s)) { I.setJob(s, p as I.Settler, m.job); this.sendTick(ws); }
+    if (m.t === "act" && isIsle(s)) {
+      this.attempt(ws, m.tool, () => I.act(s, p as I.Settler, m.tool as Tool, m.x, m.y));
+    }
+    if (m.t === "buy" && !isIsle(s)) {
       if (!isFish(s) && !Object.hasOwn(ITEMS, m.item)) return;
-      try {
-        const text = isFish(s) ? F.buy(s, p as F.Fisher, m.item as F.FishItem, m.target) : E.buy(s, p, m.item as ItemId, m.target);
-        send(ws, { t: "toast", ok: true, item: m.item, text });
-      }
-      catch (e) {
-        if (!(e instanceof E.RuleError)) throw e;
-        send(ws, { t: "toast", ok: false, item: m.item, text: e.message });
-      }
-      this.sendTick(ws);
+      this.attempt(ws, m.item, () => (isFish(s) ? F.buy(s, p as F.Fisher, m.item as F.FishItem, m.target) : E.buy(s, p, m.item as ItemId, m.target)));
+    }
+  }
+
+  /** Làm một việc theo luật rồi báo kết quả cho em đó; luật từ chối thì báo lý do. */
+  private attempt(ws: WebSocket, item: string, go: () => string) {
+    try { send(ws, { t: "toast", ok: true, item, text: go() }); }
+    catch (e) {
+      if (!(e instanceof E.RuleError)) throw e;
+      send(ws, { t: "toast", ok: false, item, text: e.message });
+    }
+    this.sendTick(ws);
+  }
+
+  /** Gửi cả bản đồ của trò 3: cho một máy vừa vào, hoặc cho mọi máy khi có đảo mới. */
+  private sendMap(to?: WebSocket) {
+    const s = this.s!;
+    if (!isIsle(s) || s.phase === "lobby") return;
+    const raw = JSON.stringify(isleMap(s));
+    for (const ws of to ? [to] : this.ctx.getWebSockets()) {
+      const { role } = ws.deserializeAttachment() as Attach;
+      if (role === "student" || role === "screen") sendRaw(ws, raw);
     }
   }
 
@@ -226,7 +263,7 @@ export class Room extends DurableObject<Env> {
     if (!this.timer || !this.s) return;
     const now = Date.now();
     const dt = Math.min(5, (now - this.last) / 1000);
-    if (isFish(this.s)) F.advance(this.s, dt); else E.advance(this.s, dt);
+    rulesOf(this.s).advance(this.s, dt);
     this.last = now;
   }
 
@@ -271,6 +308,7 @@ export class Room extends DurableObject<Env> {
     }
     s.events = [];
     if (isFish(s)) s.splash = [];
+    if (isIsle(s)) s.dirty.clear();
   }
   private sendTick(ws: WebSocket) {
     this.views([]).send(ws, ws.deserializeAttachment() as Attach);
@@ -280,11 +318,11 @@ export class Room extends DurableObject<Env> {
     const s = this.s!;
     const base: BaseWorld = { t: "tick", game: s.game ?? "race", phase: s.phase, paused: s.paused, mode: s.mode, left: Math.max(0, Math.ceil(s.end - s.t)), ev };
     let screen = "", host = "";
-    if (isFish(s)) {
-      const v = fishViews(s, base, this.pin);
+    if (isFish(s) || isIsle(s)) {
+      const v = isFish(s) ? fishViews(s, base, this.pin) : isleViews(s, base, this.pin);
       return {
         send: (ws: WebSocket, a: Attach) => {
-          if (a.role === "student") { const p = s.players[a.id!]; if (p) send(ws, v.student(p)); }
+          if (a.role === "student") { const p = s.players[a.id!]; if (p) send(ws, v.student(p as F.Fisher & I.Settler)); }
           else if (a.role === "screen") sendRaw(ws, (screen ||= JSON.stringify(v.screen())));
           else if (a.role === "host") sendRaw(ws, (host ||= JSON.stringify(this.hostView(base, v.standings(), v.ranks))));
         },
@@ -379,7 +417,6 @@ export class Room extends DurableObject<Env> {
   }
 }
 
-const ranksOf = (s: AnyState): { p: E.Player; rank: number }[] => (isFish(s) ? F.playerRanks(s) : E.playerRanks(s));
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 function send(ws: WebSocket, m: ServerMsg) { sendRaw(ws, JSON.stringify(m)); }
 function sendRaw(ws: WebSocket, m: string) {

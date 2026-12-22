@@ -36,8 +36,10 @@ const FX: Record<string, () => void> = {
   splash: () => { noise(0, 0.25, 2600, 500, 0.2); tone("sine", 300, 700, 0, 0.12, 0.08); },
   legend: () => { noise(0, 0.3, 2600, 500, 0.2); [659, 784, 988, 1319].forEach((f, i) => tone("triangle", f, f, 0.1 + i * 0.1, i === 3 ? 0.5 : 0.12, 0.12)); },
   tangle: () => { tone("triangle", 500, 180, 0, 0.18, 0.12); tone("triangle", 620, 220, 0.14, 0.22, 0.12); },
+  roll: () => { for (let i = 0; i < 9; i++) noise(i * 0.17 + i * i * 0.022, 0.06, 2400, 900, 0.22); },
   end: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone("square", f, f, i * 0.13, i === 5 ? 0.6 : 0.14, 0.07)),
 };
+FX.season = FX.fork; FX.gale = FX.boom; FX.safe = FX.block; FX.hungry = FX.wrong; FX.claim = FX.legend;
 FX.treads = FX.engine; FX.stormshield = FX.block; FX.shield = FX.buy;
-for (const k of ["rod", "bucket", "worm", "shrimp", "glow"]) FX[k] = FX.buy;
+for (const k of ["rod", "bucket", "worm", "shrimp", "glow", "land", "citadel", "dock", "store", "wall"]) FX[k] = FX.buy;
 export function sfx(name: string) { if (on && ctx?.state === "running") FX[name]?.(); }

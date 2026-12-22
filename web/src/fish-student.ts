@@ -4,6 +4,7 @@ import type { FishItem } from "../../src/fish";
 import type { FishTick, ServerMsg } from "../../src/protocol";
 import { dataUrl, ICONS } from "./art";
 import { ICONS2 } from "./brand/icons";
+import { FOOD_ICON } from "./brand/isle";
 import { boatSVG, fishSVG, RARITY } from "./brand/lake";
 import { HAIRS, type Person } from "./brand/people";
 import { esc, vn } from "./ui";
@@ -23,10 +24,11 @@ export const strip = (t: FishTick, name: string) => `<div class="mini-lake"><div
 export const gear = (t: FishTick) => `${RODS[t.me.rod].name}${t.me.bait ? ` · ${BAITS[t.me.bait.id].name} còn ${t.me.bait.left} lần` : ""}`;
 export const place = (t: FishTick) => (t.team ? `${t.team.name}: thứ ${t.team.rank}/${t.team.of}` : `Hạng ${t.me.rank}/${t.me.of}`);
 
+/** Trò 3 cũng câu cá, nhưng được lương thực thay vì xu. */
 export function haulHTML(stage: "bite" | "show", r: Extract<ServerMsg, { t: "result" }>): string {
   if (stage === "bite") return `<div class="haul bite" role="status"><b>Đúng rồi! Cá cắn câu!</b><button class="btn main big" data-pull>Kéo lên!</button></div>`;
   const f = FISH[r.fish!], look = RARITY[f.rarity];
-  return `<div class="haul landed ${f.rarity}" role="status"><span class="rarity" style="--c:${look.color}">${look.name} ${stars(r.fish!)}</span><div class="art">${fishSVG(r.fish!)}</div><b>${f.name}</b><span class="gain num">${ICONS.coin}+${r.gain} xu</span>${r.first ? `<span class="new">Lần đầu em câu được!</span>` : ""}<button class="btn" data-skip>Câu tiếp theo</button></div>`;
+  return `<div class="haul landed ${f.rarity}" role="status"><span class="rarity" style="--c:${look.color}">${look.name} ${stars(r.fish!)}</span><div class="art">${fishSVG(r.fish!)}</div><b>${f.name}</b><span class="gain num">${r.food ? FOOD_ICON : ICONS.coin}+${r.gain} ${r.food ? "lương thực" : "xu"}</span>${r.first ? `<span class="new">Lần đầu em câu được!</span>` : ""}<button class="btn" data-skip>Câu tiếp theo</button></div>`;
 }
 
 export function status(t: FishTick, id: FishItem): { ok: boolean; text: string } {
