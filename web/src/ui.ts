@@ -5,6 +5,8 @@ import "@fontsource/bungee/vietnamese.css";
 import "./style.css";
 import { emblemSVG } from "./art";
 
+sessionStorage.removeItem("taiLai"); // trang đã tải đủ
+
 export const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };

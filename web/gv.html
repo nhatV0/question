@@ -6,9 +6,18 @@
 <meta name="theme-color" content="#7a3a1e">
 <title>Trang giáo viên · Đường đua tử thần</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<script>
+// Mạng lớp chập chờn làm hỏng file tải về: thử lại vài lần thay vì để trang trắng.
+addEventListener("error", (e) => {
+  if (e.target.tagName !== "SCRIPT") return;
+  const n = Number(sessionStorage.taiLai || 0);
+  if (n < 4) { sessionStorage.taiLai = n + 1; setTimeout(() => location.reload(), 1000 + Math.random() * 2000); }
+  else { sessionStorage.taiLai = 0; document.querySelector("#app").textContent = "Mạng yếu nên chưa tải được trò chơi. Hãy tải lại trang."; }
+}, true);
+</script>
 </head>
 <body class="p-teacher">
-<main id="app"></main>
+<main id="app"><p style="padding:24px;text-align:center">Đang tải…</p></main>
 <script type="module" src="/src/teacher.ts"></script>
 </body>
 </html>
