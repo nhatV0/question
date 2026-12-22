@@ -113,3 +113,28 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; } .previe
 .podium { position: relative; } .podium > svg { width: 100%; height: auto; } .podium div { position: absolute; width: 34%; translate: -50% 0; text-align: center; font-size: 2.6vh; font-weight: 700; } .podium div svg { width: 100%; height: auto; margin-bottom: -1.2vh; } .podium div span { display: inline-block; line-height: 1.25; background: var(--paper); border: .3vh solid var(--ink); border-radius: .8vh; padding: 0 1vh; max-width: 100%; overflow-wrap: anywhere; } .podium .p1 { left: 50%; bottom: 72%; } .podium .p2 { left: 18.700%; bottom: 49%; } .podium .p3 { left: 81.300%; bottom: 37%; } .podium { margin-top: 24vh; }
 .corner { position: fixed; right: 12px; bottom: 12px; z-index: 5; opacity: .85; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition: none !important; } .bar.wait > i { animation-duration: var(--s) !important; } }
+
+/* ---- Trò Câu cá ---- */
+.mini-lake { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(#f3a45a, #fbdc9a 52%, #2a1710 52%, #2a1710 54%, #3f9fb0 54%, #358a9c 78%, #2b7488); }
+.mini-lake .boat { position: absolute; height: 116%; left: 50%; top: -12%; translate: -58% 0; aspect-ratio: 7 / 5; animation: bob 3.2s ease-in-out infinite; } .mini-lake .boat img { height: 100%; }
+.mini-lake .leap { position: absolute; width: 74px; right: 7%; bottom: -12px; animation: leap 1.1s ease-out forwards; }
+.lake-stage .boat .hull { animation: bob 3.4s ease-in-out infinite; animation-delay: var(--delay); }
+@keyframes bob { 50% { transform: translateY(2.4%) rotate(-1.2deg); } }
+@keyframes leap { 0% { transform: translateY(60%) rotate(-40deg); opacity: 0; } 15% { opacity: 1; } 50% { transform: translateY(-90%) rotate(0); } 85% { opacity: 1; } 100% { transform: translateY(60%) rotate(45deg); opacity: 0; } }
+.haul { display: grid; justify-items: center; align-content: center; gap: 12px; text-align: center; max-width: 720px; margin-inline: auto; min-height: 300px; background: var(--paper); border: var(--line); border-radius: 16px; padding: 22px 18px; } .haul > b { font: 400 1.6rem/1.2 var(--display); }
+.haul.bite { background: #d6eeee; } .haul.bite > b { animation: tug .45s ease-in-out infinite; } .haul .btn.big { min-height: 84px; font-size: 1.5rem; max-width: 360px; } @keyframes tug { 50% { transform: translateY(5px); } }
+.haul .art { width: min(62vw, 260px); animation: pop .25s ease-out; } .haul .art svg { width: 100%; height: auto; } .haul.legend { background: #ffe9ac; }
+.haul .rarity { background: var(--c); color: var(--ink); border: 2px solid var(--ink); border-radius: 8px; padding: 2px 12px; font-weight: 700; } .haul .gain { display: flex; align-items: center; gap: 6px; font: 400 1.6rem var(--display); } .haul .gain svg { width: 34px; height: 34px; } .haul .new { font-weight: 600; color: var(--good); }
+.haul.junk .rarity { color: #fff; background: var(--rust-d); }
+.lobby-car img { width: 100%; }
+.caught { width: 100%; display: grid; gap: 8px; } .caught ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; } .caught li { background: #d6eeee; border: 2px solid var(--ink); border-radius: 12px; padding: 6px; font-size: .82rem; font-weight: 600; } .caught svg { width: 100%; height: auto; }
+
+.lake .head .goal { font-size: 3vh; font-weight: 600; text-align: center; } .lake .arena { overflow: hidden; background: #e2683c; }
+.lake-stage { position: absolute; inset: auto 0 0; aspect-ratio: 16 / 9; } .lake-back svg { width: 100%; height: auto; } .lake-stage .boats, .lake-back { position: absolute; inset: 0; }
+.lake-stage .boat { position: absolute; animation: pop .4s ease-out; } .lake-stage .boat img { width: 100%; } .lake-stage .wake { position: absolute; left: -4%; width: 95.5%; height: 16%; bottom: 3%; } .lake-stage .wake path { fill: var(--water); }
+.sign { position: absolute; left: 50%; translate: -50% 0; bottom: -3%; width: max-content; max-width: 112%; display: flex; align-items: center; gap: .6vw; background: var(--paper); border: .4vh solid var(--ink); border-radius: 1.1vh; padding: .3vh .8vw .3vh .3vh; font-size: 2.2vh; font-weight: 600; } .sign i { font: 400 2vh var(--display); min-width: 3.4vh; height: 3.4vh; display: grid; place-items: center; background: var(--c); border: .3vh solid var(--ink); border-radius: .8vh; } .sign span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sign b { white-space: nowrap; }
+.lake-stage .swim { position: absolute; top: var(--y); width: var(--w); opacity: .28; animation: swim var(--d) linear infinite; } @keyframes swim { from { left: -12%; } to { left: 104%; } }
+.lake-stage .leap { position: absolute; bottom: 4%; width: 7%; z-index: 3; animation: leap 1.2s ease-out both; }
+.podium div.angler svg { width: 62%; margin-inline: auto; margin-bottom: -2.4vh; }
+.banner.legend { background: #ffd766; } .banner .prize { display: block; width: 24vh; margin: 0 auto; } .banner .prize svg { width: 100%; height: auto; } .lake .banner { top: 12%; }
+@media (prefers-reduced-motion: reduce) { .swim, .leap { display: none; } }

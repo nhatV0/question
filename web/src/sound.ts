@@ -33,7 +33,11 @@ const FX: Record<string, () => void> = {
   fork: () => [523, 659, 784].forEach((f, i) => tone("square", f, f, i * 0.12, 0.14, 0.06)),
   storm: () => [0, 0.45, 0.9].forEach((t) => tone("sawtooth", 330, 620, t, 0.4, 0.06)),
   start: () => { [0, 0.3, 0.6].forEach((t) => tone("square", 440, 440, t, 0.12, 0.06)); tone("square", 880, 880, 0.9, 0.4, 0.07); },
+  splash: () => { noise(0, 0.25, 2600, 500, 0.2); tone("sine", 300, 700, 0, 0.12, 0.08); },
+  legend: () => { noise(0, 0.3, 2600, 500, 0.2); [659, 784, 988, 1319].forEach((f, i) => tone("triangle", f, f, 0.1 + i * 0.1, i === 3 ? 0.5 : 0.12, 0.12)); },
+  tangle: () => { tone("triangle", 500, 180, 0, 0.18, 0.12); tone("triangle", 620, 220, 0.14, 0.22, 0.12); },
   end: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone("square", f, f, i * 0.13, i === 5 ? 0.6 : 0.14, 0.07)),
 };
 FX.treads = FX.engine; FX.stormshield = FX.block; FX.shield = FX.buy;
+for (const k of ["rod", "bucket", "worm", "shrimp", "glow"]) FX[k] = FX.buy;
 export function sfx(name: string) { if (on && ctx?.state === "running") FX[name]?.(); }

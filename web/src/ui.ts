@@ -3,7 +3,9 @@ import "@fontsource/bungee/latin.css";
 import "@fontsource/bungee/latin-ext.css";
 import "@fontsource/bungee/vietnamese.css";
 import "./style.css";
+import type { Game } from "../../src/config";
 import { emblemSVG } from "./art";
+import { fishSVG } from "./brand/lake";
 
 sessionStorage.removeItem("taiLai"); // trang đã tải đủ
 
@@ -20,7 +22,11 @@ export function paint(el: HTMLElement, html: string) {
   el.dataset.html = html;
   el.innerHTML = html;
 }
-export const logo = (tag: "h1" | "div" = "h1") => `<${tag} class="logo"><span class="logo-badge">${emblemSVG}</span><span class="logo-text"><small>Đường đua</small>Tử thần</span></${tag}>`;
+const TITLE: Record<Game | "all", [string, string, string]> = {
+  race: ["Đường đua", "Tử thần", emblemSVG], fish: ["Hồ", "Câu cá", fishSVG("rong")], all: ["Câu hỏi", "Tương tác", emblemSVG],
+};
+/** Chưa biết phòng chơi trò nào thì dùng tên chung. */
+export const logo = (tag: "h1" | "div" = "h1", game: Game | "all" = "all") => { const [a, b, badge] = TITLE[game]; return `<${tag} class="logo"><span class="logo-badge">${badge}</span><span class="logo-text"><small>${a}</small>${b}</span></${tag}>`; };
 
 const line = (d: string) => `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const UI = {

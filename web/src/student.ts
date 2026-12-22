@@ -1,6 +1,9 @@
-import { ITEMS, type ItemId } from "../../src/config";
-import type { ServerMsg, StudentTick } from "../../src/protocol";
-import { ICONS, tankSVG } from "./art";
+import { FISH, ITEMS, type Game, type ItemId } from "../../src/config";
+import type { FishItem } from "../../src/fish";
+import type { FishTick, ServerMsg, StudentTick } from "../../src/protocol";
+import { dataUrl, ICONS, tankSVG } from "./art";
+import { fishSVG } from "./brand/lake";
+import * as Fish from "./fish-student";
 import { Net } from "./net";
 import { Race } from "./race";
 import { sfx } from "./sound";
@@ -16,13 +19,16 @@ let pin = new URLSearchParams(location.search).get("pin")?.replace(/\D/g, "").sl
 let code = "";
 let name = "";
 let view: "join" | "lobby" | "play" | "over" = "join";
-let tick: StudentTick | null = null;
+let game: Game | "all" = "all";
+let tick: StudentTick | FishTick | null = null;
 let q: Msg<"q"> | null = null;
 let result: Msg<"result"> | null = null;
 let picked = -1;
 let nextTimer = 0;
 let myVote = -1;
 let news = "", newsUntil = 0;
+/** Trò Câu cá: con cá đang kéo lên. Câu hỏi mới đợi trong `next` tới khi em xem xong cá. */
+let haul: { stage: "bite" | "show"; coins: number; next: Msg<"q"> | null } | null = null;
 
 const remember = (p: string) => { try { return localStorage.getItem(`ma-${p}`) ?? ""; } catch { return ""; } };
 const keep = (p: string, c: string | null) => { try { c ? localStorage.setItem(`ma-${p}`, c) : localStorage.removeItem(`ma-${p}`); } catch { /* máy chặn lưu trữ thì em gõ mã khi vào lại */ } };
@@ -38,11 +44,11 @@ function toast(text: string, ok = false) {
 // ---- Vào phòng ----
 function showJoin(error = "", byCode = false) {
   view = "join";
-  net?.close(); net = null; race?.destroy(); race = null; tick = q = result = null;
+  net?.close(); net = null; race?.destroy(); race = null; tick = q = result = haul = null;
   clearTimeout(nextTimer);
   app.className = "scene join";
   delete app.dataset.html;
-  app.innerHTML = `${logo()}
+  app.innerHTML = `${logo("h1", game)}
   <form class="plate" novalidate>
     ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
     <label class="field">Mã phòng<input class="code" type="text" name="pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 số" value="${esc(pin)}"></label>
@@ -67,6 +73,7 @@ function showJoin(error = "", byCode = false) {
     try {
       const r = await fetch(`/api/rooms/${pin}`);
       if (r.status === 404) return showJoin("Không có phòng này. Em kiểm tra lại mã phòng nhé.", byCode);
+      if (r.ok) game = ((await r.json()) as { game: Game }).game;
     } catch { return showJoin("Máy em chưa vào được mạng. Em thử lại nhé.", byCode); }
     code = byCode ? v : "";
     connect();
@@ -91,7 +98,12 @@ function on(m: ServerMsg) {
     return;
   }
   if (m.t === "q") {
-    if (q?.n === m.n) return;
+    if (q?.n === m.n) {
+      // Máy chủ gửi lại đúng câu này: câu trả lời vừa rồi không được nhận (đang tạm dừng, đang gỡ dây), cho em chọn lại.
+      if (!result && picked >= 0) { picked = -1; drawAsk(); }
+      return;
+    }
+    if (haul) { haul.next = m; return; }
     if (result?.ok) { const hold = m; nextTimer = window.setTimeout(() => ask(hold), 700); } // kịp thấy mình đúng
     else ask(m);
     return;
@@ -99,20 +111,48 @@ function on(m: ServerMsg) {
   if (m.t === "result") {
     result = m;
     sfx(m.ok ? "right" : "wrong");
+    if (m.fish) {
+      clearTimeout(nextTimer);
+      haul = { stage: "bite", coins: tick?.me.coins ?? 0, next: null };
+      nextTimer = window.setTimeout(pull, 2000); // em không bấm thì cá tự lên
+      drawAsk();
+      document.querySelector<HTMLElement>("[data-pull]")?.focus({ preventScroll: true });
+      return;
+    }
     drawAsk();
-    if (m.ok) { const c = $(".coins"); c?.classList.remove("bump"); void c?.offsetWidth; c?.classList.add("bump"); }
+    if (m.ok) bump();
     else { clearTimeout(nextTimer); nextTimer = window.setTimeout(() => net?.send({ t: "next" }), m.wait * 1000); }
     return;
   }
   if (m.t === "tick" && "me" in m) { tick = m; onTick(); }
 }
+const bump = () => { const c = document.querySelector<HTMLElement>(".coins"); c?.classList.remove("bump"); void c?.offsetWidth; c?.classList.add("bump"); };
+function pull() {
+  if (haul?.stage !== "bite" || !result?.fish) return;
+  clearTimeout(nextTimer);
+  haul.stage = "show";
+  const { fish } = result, legend = FISH[fish].rarity === "legend";
+  sfx(legend ? "legend" : "splash");
+  document.querySelector(".mini-lake")?.append(Object.assign(document.createElement("img"), { src: dataUrl(fishSVG(fish)), alt: "", className: "leap", onanimationend: (e: Event) => (e.target as HTMLElement).remove() }));
+  drawAsk(); drawHud(); bump();
+  nextTimer = window.setTimeout(nextUp, legend ? 2600 : 1500);
+}
+function nextUp() {
+  if (haul?.stage !== "show") return;
+  clearTimeout(nextTimer);
+  const { next } = haul;
+  haul = null;
+  if (next) ask(next); else { q = result = null; drawAsk(); }
+}
 function ask(m: Msg<"q">) { q = m; result = null; picked = -1; drawAsk(); $(".pane.asking")?.scrollTo(0, 0); }
 
 function onTick() {
   const t = tick!;
+  game = t.game;
   if (t.phase === "ended") return showOver();
   if (t.phase === "lobby") return showLobby();
   if (view !== "play") showPlay();
+  if (t.game === "fish") return onFishTick(t);
   for (const e of t.ev) {
     if (e.team === t.car.id || e.to === t.car.id || e.team === undefined) {
       news = e.text; newsUntil = Date.now() + 4000;
@@ -122,11 +162,36 @@ function onTick() {
   }
   if (!t.fork) myVote = -1;
   race!.update({ ...t, cars: [t.car] });
-  paint($(".hud"), `<span>Hạng <b>${t.me.rank}</b>/${t.me.of}</span><span class="time num" role="timer">${t.paused ? "Tạm dừng" : clock(t.left)}</span><span class="coins num" aria-label="${t.me.coins} xu">${ICONS.coin}${vn(t.me.coins)}</span>`);
+  drawHud();
   $(".spd").textContent = `${t.car.speed} km/h`;
   $(".pos").textContent = t.mode === "team" ? `${t.car.name}: thứ ${t.car.rank}/${t.rivals.length + 1}` : `Thứ ${t.car.rank}/${t.me.of}`;
+  drawNews();
+  drawAsk();
+  drawShop();
+}
+function drawNews() {
   $(".news").hidden = Date.now() > newsUntil;
   $(".news").textContent = news;
+}
+function drawHud() {
+  const t = tick!, coins = haul?.stage === "bite" ? haul.coins : t.me.coins; // chưa kéo lên thì chưa biết được mấy xu
+  paint($(".hud"), `<span>Hạng <b>${t.me.rank}</b>/${t.me.of}</span><span class="time num" role="timer">${t.paused ? "Tạm dừng" : clock(t.left)}</span><span class="coins num" aria-label="${coins} xu">${ICONS.coin}${vn(coins)}</span>`);
+}
+let wasTangled = false;
+function onFishTick(t: FishTick) {
+  for (const e of t.ev) {
+    if (e.k === "tangle" && e.team !== t.team?.id && e.to !== t.team?.id) continue;
+    news = e.text; newsUntil = Date.now() + 4000;
+    if (e.k === "start") sfx("start");
+  }
+  if (t.me.tangled > 0 && !wasTangled) { sfx("tangle"); navigator.vibrate?.(200); }
+  wasTangled = t.me.tangled > 0;
+  drawHud();
+  paint($(".strip .view"), Fish.strip(t, name));
+  $(".spd").textContent = Fish.gear(t);
+  $(".pos").hidden = !t.team;
+  $(".pos").textContent = Fish.place(t);
+  drawNews();
   drawAsk();
   drawShop();
 }
@@ -134,9 +199,10 @@ function onTick() {
 function showLobby() {
   view = "lobby";
   app.className = "scene join";
-  const c = tick!.car;
-  paint(app, `<div class="lobby-car">${tankSVG({ color: c.color, engine: 0, treads: 0 })}</div>
-  <section class="plate over"><h2>Chào ${esc(name)}!</h2>${tick!.mode === "team" ? `<p class="team-tag" style="--c:${c.color}">Em thuộc ${esc(c.name)}</p>` : ""}
+  const t = tick!, fish = t.game === "fish";
+  const team = t.mode === "team" ? (fish ? { name: t.team!.name, color: t.me.color } : t.car) : null;
+  paint(app, `<div class="lobby-car">${fish ? Fish.boatImg(t.me.color, name, 0, "happy") : tankSVG({ color: t.car.color, engine: 0, treads: 0 })}</div>
+  <section class="plate over"><h2>Chào ${esc(name)}!</h2>${team ? `<p class="team-tag" style="--c:${team.color}">Em thuộc ${esc(team.name)}</p>` : ""}${fish ? Fish.lobbyNote : ""}
   <div class="mycode"><span>Mã của em</span><b>${code}</b><span>Nhớ mã này. Lỡ bị thoát, em gõ mã để vào lại.</span></div>
   <p class="muted">Chờ thầy cô bấm bắt đầu nhé.</p></section>`);
 }
@@ -147,11 +213,11 @@ function showPlay() {
   app.className = "play";
   delete app.dataset.html;
   app.innerHTML = `<header class="hud"></header>
-  <div class="strip"><canvas aria-hidden="true"></canvas><span class="tag spd num"></span><span class="tag pos"></span><p class="news" role="status" hidden></p></div>
+  <div class="strip">${tick!.game === "fish" ? `<div class="view"></div>` : `<canvas aria-hidden="true"></canvas>`}<span class="tag spd num"></span><span class="tag pos"></span><p class="news" role="status" hidden></p></div>
   <div class="stage two"><section class="pane asking" aria-label="Câu hỏi"></section><section class="pane shopping" aria-label="Cửa hàng" hidden></section></div>
   <nav class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="asking">Câu hỏi</button><button role="tab" aria-selected="false" data-tab="shopping">Cửa hàng<span class="can" hidden></span></button></nav>`;
   race?.destroy();
-  race = new Race($<HTMLCanvasElement>("canvas"), { onlyCar: tick!.car.id });
+  race = tick!.game === "fish" ? null : new Race($<HTMLCanvasElement>("canvas"), { onlyCar: tick!.car.id });
   for (const b of app.querySelectorAll<HTMLElement>("[data-tab]")) b.onclick = () => tab(b.dataset.tab!);
 }
 function tab(to: string) {
@@ -164,18 +230,20 @@ function drawAsk() {
   if (!box || !tick) return;
   const t = tick;
   if (t.paused) return paint(box, `<div class="ask"><div class="verdict"><b>Thầy cô đang tạm dừng trận</b><span>Em nhìn lên bảng nhé.</span></div></div>`);
-  if (t.fork && !t.fork.resolved) {
+  if (haul && result) return paint(box, Fish.haulHTML(haul.stage, result));
+  if (t.game === "race" && t.fork && !t.fork.resolved) {
     paint(box, `<div class="fork"><h2>Ngã rẽ bí ẩn! Đội em chọn đường nào?</h2><p>Còn ${t.fork.left} giây để bỏ phiếu.</p>${t.fork.opts.map((o, i) => `<button class="btn" data-vote="${i}" aria-pressed="${myVote === i}"><b>${esc(o.name)}</b><span>${esc(o.hint)}</span></button>`).join("")}</div>`);
     return;
   }
-  const storm = t.storm === null ? "" : t.car.stormShield
+  const tangled = t.game === "fish" && t.me.tangled > 0;
+  const storm = t.game === "fish" ? (tangled ? `<p class="storm-note" role="status">Dây câu bị rối, em gỡ xong sau ${t.me.tangled} giây. Em đọc trước câu hỏi nhé.</p>` : "") : t.storm === null ? "" : t.car.stormShield
     ? `<p class="storm-note">Lá chắn đang bật, bão không làm chậm xe.</p>`
     : `<p class="storm-note">${t.car.inStorm ? "Xe đang trong bão!" : "Bão đang đuổi tới!"} Cả đội đúng liên tiếp ${t.car.need} câu để bật lá chắn<span class="dots" aria-label="đã đúng ${t.car.streak}">${Array.from({ length: t.car.need }, (_, i) => `<i class="${i < t.car.streak ? "on" : ""}"></i>`).join("")}</span></p>`;
   if (!q) return paint(box, `${storm}<div class="ask"><div class="verdict"><b>Đang lấy câu hỏi…</b></div></div>`);
   const r = result && result.n === q.n ? result : null;
   const opts = q.opts.map((o, i) => {
     const cls = !r ? (picked === i ? "" : picked >= 0 ? "dim" : "") : i === r.correct ? "right" : i === picked ? "wrong" : "dim";
-    return `<button class="opt ${cls}" style="--c:${COLORS[i]}" data-pick="${i}" ${picked >= 0 ? "disabled" : ""}><i>${"ABCDEF"[i]}</i><span>${esc(o)}</span></button>`;
+    return `<button class="opt ${cls}" style="--c:${COLORS[i]}" data-pick="${i}" ${picked >= 0 || (tangled && !r) ? "disabled" : ""}><i>${"ABCDEF"[i]}</i><span>${esc(o)}</span></button>`;
   }).join("");
   const verdict = !r ? "" : r.ok ? `<div class="verdict good" role="status"><b>Đúng rồi! +${r.gain} xu</b></div>`
     : `<div class="verdict" role="status"><b>Chưa đúng. Đáp án là ${"ABCDEF"[r.correct]}: ${esc(q.opts[r.correct])}</b>${r.explain ? `<span>${esc(r.explain)}</span>` : ""}<div class="bar wait" style="--s:${r.wait}s"><i></i></div><span class="muted">Câu tiếp theo sau ${r.wait} giây</span></div>`;
@@ -183,7 +251,7 @@ function drawAsk() {
 }
 
 function status(id: ItemId): { ok: boolean; text: string } {
-  const t = tick!, c = t.car, it = ITEMS[id];
+  const t = tick as StudentTick, c = t.car, it = ITEMS[id];
   if (id === "engine" || id === "treads") {
     if (it.max && c[id] >= it.max) return { ok: false, text: "Đã tối đa" };
     return t.me.coins > 0 ? { ok: true, text: t.mode === "team" ? "Bấm để góp xu" : "Bấm để nạp xu" } : { ok: false, text: "Chưa có xu" };
@@ -200,11 +268,12 @@ function status(id: ItemId): { ok: boolean; text: string } {
 function drawShop() {
   const box = document.querySelector<HTMLElement>(".pane.shopping");
   if (!box || !tick) return;
-  const t = tick, c = t.car;
-  const ids = Object.keys(ITEMS) as ItemId[];
-  const can = ids.filter((i) => i !== "engine" && i !== "treads" && status(i).ok).length;
+  const can = tick.game === "fish" ? Fish.items(tick).filter((i) => Fish.status(tick as FishTick, i).ok).length
+    : (Object.keys(ITEMS) as ItemId[]).filter((i) => i !== "engine" && i !== "treads" && status(i).ok).length;
   const badge = $(".can");
   badge.hidden = !can; badge.textContent = String(can);
+  if (tick.game === "fish") return paint(box, Fish.shopHTML(tick));
+  const t = tick, c = t.car;
   const card = (id: ItemId) => {
     const it = ITEMS[id], s = status(id), up = id === "engine" || id === "treads";
     const full = up ? c.prices[id] : it.price;
@@ -214,15 +283,15 @@ function drawShop() {
 }
 
 function chooseTarget() {
-  const t = tick!;
+  const t = tick!, fish = t.game === "fish";
   const d = document.createElement("dialog");
-  d.innerHTML = `<h2>Bắn bùn vào xe nào?</h2><div class="targets">${t.rivals.map((r) => {
+  d.innerHTML = `<h2>${fish ? "Làm rối dây của đội nào?" : "Bắn bùn vào xe nào?"}</h2><div class="targets">${fish ? t.foes.map((f) => `<button class="btn" data-id="${f.id}"><span class="team-tag" style="--c:${f.color}">${f.rank}. ${esc(f.name)}</span><small>${vn(f.score)} xu mỗi bạn</small></button>`).join("") : t.rivals.map((r) => {
     const why = r.route !== t.car.route ? "đi ngả khác" : r.immune ? "đang miễn đòn" : r.shield ? "có khiên" : "";
     return `<button class="btn" data-id="${r.id}" ${why && why !== "có khiên" ? "disabled" : ""}><span class="team-tag" style="--c:${r.color}">${r.rank}. ${esc(r.name)}</span>${why ? `<small>(${why})</small>` : ""}</button>`;
   }).join("")}<button class="link" data-id="">Thôi</button></div>`;
   d.onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");
-    if (b?.dataset.id) net?.send({ t: "buy", item: "mud", target: Number(b.dataset.id) });
+    if (b?.dataset.id) net?.send({ t: "buy", item: fish ? "tangle" : "mud", target: Number(b.dataset.id) });
     if (b || e.target === d) d.close();
   };
   d.onclose = () => d.remove();
@@ -231,24 +300,27 @@ function chooseTarget() {
 }
 
 function pick(i: number) {
-  if (!q || picked >= 0 || i >= q.opts.length || tick?.paused || (tick?.fork && !tick.fork.resolved)) return;
+  if (!q || haul || picked >= 0 || i >= q.opts.length || !tick || tick.paused) return;
+  if (tick.game === "fish" ? tick.me.tangled > 0 : tick.fork && !tick.fork.resolved) return;
   picked = i;
   net?.send({ t: "answer", n: q.n, choice: i });
   drawAsk();
 }
 app.addEventListener("click", (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pick],[data-buy],[data-vote],[data-again]");
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pick],[data-buy],[data-vote],[data-again],[data-pull],[data-skip]");
   if (!el) return;
   const { pick: p, buy, vote } = el.dataset;
-  if (p !== undefined) pick(Number(p));
+  if (el.dataset.pull !== undefined) pull();
+  else if (el.dataset.skip !== undefined) nextUp();
+  else if (p !== undefined) pick(Number(p));
   else if (vote !== undefined) { myVote = Number(vote); net?.send({ t: "vote", choice: myVote }); drawAsk(); }
   else if (buy) {
-    const s = status(buy as ItemId);
-    if (tick?.paused) return;
+    if (!tick || tick.paused) return;
+    const s = tick.game === "fish" ? Fish.status(tick, buy as FishItem) : status(buy as ItemId);
     if (!s.ok) toast(s.text);
-    else if (buy === "mud") chooseTarget();
+    else if (buy === "mud" || buy === "tangle") chooseTarget();
     else net?.send({ t: "buy", item: buy });
-  } else { pin = ""; code = ""; showJoin(); }
+  } else { pin = ""; code = ""; game = "all"; showJoin(); }
 });
 addEventListener("keydown", (e) => {
   if (view !== "play" || e.repeat || document.querySelector("dialog[open]")) return;
@@ -261,16 +333,18 @@ function showOver() {
   view = "over";
   race?.destroy(); race = null;
   document.querySelector("dialog[open]")?.remove();
+  clearTimeout(nextTimer); haul = null;
   sfx("end");
   const t = tick!, n = t.me.ok + t.me.bad;
   app.className = "scene join";
+  keep(pin, null);
+  if (t.game === "fish") return paint(app, Fish.overHTML(t, name));
   paint(app, `<div class="lobby-car">${tankSVG({ color: t.car.color, engine: t.car.engine, treads: t.car.treads })}</div>
   <section class="plate over"><h2>${t.car.rank === 1 ? "Chiến thắng!" : "Hết trận rồi!"}</h2>
   ${t.mode === "team" ? `<p>${esc(t.car.name)} về thứ <b>${t.car.rank}</b>, đi được ${vn(t.car.dist)} km.</p>` : `<p>Em đi được ${vn(t.car.dist)} km.</p>`}
   <div><p>Hạng của em</p><p class="rank">${t.me.rank}</p><p class="muted">trên ${t.me.of} bạn</p></div>
   <div class="stats"><div><b>${t.me.ok}</b>câu đúng</div><div><b>${n ? Math.round((t.me.ok / n) * 100) : 0}%</b>tỉ lệ đúng</div><div><b>${vn(t.me.earned)}</b>xu kiếm được</div></div>
   <button class="btn" data-again>Vào phòng khác</button></section>`);
-  keep(pin, null);
 }
 
 // Quét lại mã QR hoặc tải lại trang: có mã cũ thì vào thẳng.
@@ -278,5 +352,13 @@ code = pin.length === 6 ? remember(pin) : "";
 if (code) {
   showLoading();
   connect();
-} else showJoin();
+} else {
+  showJoin();
+  // Quét QR thì đã có mã phòng: hỏi trước phòng chơi trò gì để hiện đúng tên trò.
+  if (pin.length === 6) fetch(`/api/rooms/${pin}`).then(async (r) => {
+    if (!r.ok || view !== "join") return;
+    game = ((await r.json()) as { game: Game }).game;
+    if (document.querySelector("form")) document.querySelector(".logo")!.outerHTML = logo("h1", game);
+  }).catch(() => { /* mạng yếu thì cứ để tên chung */ });
+}
 function showLoading() { app.className = "scene join"; app.innerHTML = `${logo()}<p class="plate">Đang vào lại phòng ${esc(pin)}…</p>`; }

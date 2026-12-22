@@ -58,3 +58,44 @@ export const ROUTES: Record<RouteId, { name: string; hint: string; odds: Record<
 };
 export const FORK = { vote: 12, branch: 30, fastMult: 1.3, sandMult: 0.7, supplyCoins: 15 };
 export const STORM = { maxSecs: 300, share: 0.3, minDrag: 0.6, shieldSecs: 25 };
+
+// ---- Trò 2: Câu cá ----
+export type Game = "race" | "fish";
+export type Rarity = "common" | "rare" | "legend" | "junk";
+export type FishId = "ro" | "chep" | "tre" | "loc" | "noc" | "koi" | "dien" | "rong" | "may" | "giay";
+/** Giá bán từng loại. Tên và độ hiếm phải khớp với hình trong web/src/brand/lake.ts (có test). */
+export const FISH: Record<FishId, { name: string; rarity: Rarity; price: number }> = {
+  ro: { name: "Cá rô", rarity: "common", price: 8 },
+  chep: { name: "Cá chép", rarity: "common", price: 10 },
+  tre: { name: "Cá trê", rarity: "common", price: 12 },
+  loc: { name: "Cá lóc", rarity: "common", price: 14 },
+  noc: { name: "Cá nóc", rarity: "rare", price: 22 },
+  koi: { name: "Cá koi", rarity: "rare", price: 26 },
+  dien: { name: "Lươn điện", rarity: "rare", price: 30 },
+  may: { name: "Cá máy", rarity: "legend", price: 50 },
+  rong: { name: "Cá rồng vàng", rarity: "legend", price: 60 },
+  giay: { name: "Giày rách", rarity: "junk", price: 2 },
+};
+export type Odds = Record<Rarity, number>;
+/** Ba cần câu. Tỉ lệ tính theo phần trăm, mỗi cần cộng lại đủ 100. price là giá để lên cần đó. */
+export const RODS: { name: string; price: number; odds: Odds }[] = [
+  { name: "Cần gỗ", price: 0, odds: { junk: 12, common: 70, rare: 16, legend: 2 } },
+  { name: "Cần ống nước", price: 50, odds: { junk: 8, common: 57, rare: 28, legend: 7 } },
+  { name: "Cần vàng", price: 100, odds: { junk: 5, common: 41, rare: 40, legend: 14 } },
+];
+/** Trận ngắn thì cần và xô rẻ hơn, để kịp hoàn vốn. Trận từ 10 phút trở lên giữ nguyên giá. */
+export const SHORT_SALE: Record<number, number> = { 5: 0.5 };
+/** Mỗi cấp xô cá bán được thêm 15%. */
+export const BUCKET = { max: 3, price: 40, step: 30, bonus: 0.15 };
+export type BaitId = "worm" | "shrimp" | "glow";
+export const BAIT_CASTS = 5;
+/** Mồi chuyển `pts` phần trăm từ cá thường sang bậc `to`; noJunk thì không vớt nhầm giày. */
+export const BAITS: Record<BaitId, { name: string; price: number; to: "rare" | "legend"; pts: number; noJunk: boolean; desc: string }> = {
+  worm: { name: "Mồi giun", price: 6, to: "rare", pts: 5, noJunk: true, desc: `Không vớt nhầm giày trong ${BAIT_CASTS} lần thả cần` },
+  shrimp: { name: "Mồi tôm", price: 11, to: "rare", pts: 20, noJunk: false, desc: `Thêm 20% cá hiếm trong ${BAIT_CASTS} lần thả cần` },
+  glow: { name: "Mồi phát sáng", price: 16, to: "legend", pts: 10, noJunk: false, desc: `Thêm 10% cá huyền thoại trong ${BAIT_CASTS} lần thả cần` },
+};
+/** Chỉ có khi chơi theo đội: ném lưới rối vào một đội, `hits` bạn ngẫu nhiên phải gỡ dây. */
+export const TANGLE = { name: "Làm rối dây", price: 20, secs: 6, hits: 3, cooldown: 25, immune: 25 };
+/** Nhóm cuối bảng (phần tư dưới) không vớt nhầm giày, sau giây thứ 60. */
+export const LUCKY = { share: 0.25, after: 60, minPlayers: 4 };

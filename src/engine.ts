@@ -2,7 +2,7 @@
 import {
   BASE_SPEED, COINS_PER_CORRECT, ENGINE_SPEED, FORK, IMMUNE_SECS, ITEMS, LAST_PLACE_BONUS, MINE, MUD,
   ROCKET, ROUTES, SOLO_COLORS, STORM, TEAMS, TRACK_KM, TREADS_CUT, WRONG_WAIT,
-  type ItemId, type Outcome, type RouteId,
+  type FishId, type Game, type ItemId, type Outcome, type RouteId,
 } from "./config";
 
 export type Question = { text: string; options: string[]; correct: number; explain: string };
@@ -19,6 +19,7 @@ export type Team = {
   route: RouteId | null; outcome: Outcome | null;
   streak: number; stormShieldUntil: number; drag: number;
 };
+/** Phần của mỗi em mà trò nào cũng có: xu, số câu đúng sai, chồng câu hỏi. */
 export type Player = {
   id: string; name: string; team: number;
   coins: number; earned: number; ok: number; bad: number; wrongRun: number; lockUntil: number;
@@ -29,15 +30,19 @@ export type Player = {
 };
 export type Mine = { id: number; team: number; pos: number };
 export type Fork = { opts: [RouteId, RouteId]; voteEnd: number; branchEnd: number; votes: Record<string, 0 | 1>; resolved: boolean };
-export type GameEvent = { k: string; team?: number; to?: number; text: string };
+export type GameEvent = { k: string; team?: number; to?: number; text: string; fish?: FishId };
 
-export type State = {
-  phase: "lobby" | "running" | "ended"; paused: boolean;
-  mode: Mode; minutes: number; t: number; end: number; track: number;
+/** Phần của trận mà trò nào cũng có. Phòng tạo từ trước khi có trò 2 thì không ghi `game`, coi như trò 1. */
+export type Core = {
+  game?: Game; phase: "lobby" | "running" | "ended"; paused: boolean;
+  mode: Mode; minutes: number; t: number; end: number;
+  rng: number; nextId: number; events: GameEvent[];
+};
+export type State = Core & {
+  game?: "race"; track: number;
   teams: Team[]; players: Record<string, Player>;
   mines: Mine[]; fork: Fork | null; forkTimes: number[];
   stormStart: number; storm: number | null;
-  rng: number; nextId: number; events: GameEvent[];
 };
 
 export class RuleError extends Error {}
@@ -49,7 +54,7 @@ export function newGame(mode: Mode, minutes: number, seed: number): State {
   const first = end * 0.15;
   const last = stormStart - FORK.vote - FORK.branch - 5;
   const s: State = {
-    phase: "lobby", paused: false, mode, minutes, t: 0, end, track: TRACK_KM[minutes],
+    game: "race", phase: "lobby", paused: false, mode, minutes, t: 0, end, track: TRACK_KM[minutes],
     teams: [], players: {}, mines: [], fork: null,
     forkTimes: Array.from({ length: forks }, (_, i) => (forks === 1 ? (first + last) / 2 : first + ((last - first) * i) / (forks - 1))),
     stormStart, storm: null, rng: seed >>> 0, nextId: 1, events: [],
@@ -69,14 +74,14 @@ function addTeam(s: State, name: string, color: string): Team {
 }
 
 /** mulberry32, trạng thái nằm trong State để chạy lại được y hệt. */
-export function rand(s: State): number {
+export function rand(s: Core): number {
   s.rng = (s.rng + 0x6d2b79f5) >>> 0;
   let x = s.rng;
   x = Math.imul(x ^ (x >>> 15), x | 1);
   x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
   return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
 }
-function shuffle(s: State, n: number): number[] {
+function shuffle(s: Core, n: number): number[] {
   const a = Array.from({ length: n }, (_, i) => i);
   for (let i = n - 1; i > 0; i--) {
     const j = Math.floor(rand(s) * (i + 1));
@@ -90,11 +95,19 @@ export const teamOf = (s: State, p: Player) => s.teams.find((x) => x.id === p.te
 export const ranking = (s: State) => [...s.teams].sort((a, b) => b.dist - a.dist);
 const isLast = (s: State, team: Team) => s.teams.length > 1 && s.t > 60 && ranking(s).at(-1) === team;
 
-export function join(s: State, id: string, name: string): Player {
-  if (s.phase === "ended") throw new RuleError("Trận đã kết thúc.");
-  const taken = new Set(Object.values(s.players).map((p) => p.name));
+export function uniqueName(players: Player[], name: string): string {
+  const taken = new Set(players.map((p) => p.name));
   let unique = name;
   for (let i = 2; taken.has(unique); i++) unique = `${name} (${i})`;
+  return unique;
+}
+export const newPlayer = (id: string, name: string, team: number): Player => ({
+  id, name, team, coins: 0, earned: 0, ok: 0, bad: 0, wrongRun: 0, lockUntil: 0, deck: [], q: null, qn: 0, log: [],
+});
+
+export function join(s: State, id: string, name: string): Player {
+  if (s.phase === "ended") throw new RuleError("Trận đã kết thúc.");
+  const unique = uniqueName(Object.values(s.players), name);
   let team: Team;
   if (s.mode === "solo") {
     const from = s.teams.length ? Math.min(...s.teams.map((x) => x.dist)) : 0;
@@ -103,10 +116,7 @@ export function join(s: State, id: string, name: string): Player {
   } else {
     team = [...s.teams].sort((a, b) => size(s, a.id) - size(s, b.id))[0];
   }
-  return (s.players[id] = {
-    id, name: unique, team: team.id, coins: 0, earned: 0, ok: 0, bad: 0, wrongRun: 0, lockUntil: 0,
-    deck: [], q: null, qn: 0, log: [],
-  });
+  return (s.players[id] = newPlayer(id, unique, team.id));
 }
 
 export function leave(s: State, id: string) {
@@ -252,7 +262,7 @@ export const streakNeeded = (s: State, team: number) => Math.min(5, 2 + Math.cei
 
 const KEEP_ORDER = /(tất cả|cả)\s.*(trên|đều|đúng|sai)|^cả\s|\b[A-F]\s*(và|,|hoặc)\s*[A-F]\b|không có (đáp án|phương án)/i;
 
-export function nextQuestion(s: State, p: Player, qs: Question[]) {
+export function nextQuestion(s: Core, p: Player, qs: Question[]) {
   if (s.phase !== "running" || s.paused) return;
   if (s.t < p.lockUntil - 0.4) return; // dung sai nhỏ cho độ trễ mạng
   if (p.q) return;
@@ -264,31 +274,39 @@ export function nextQuestion(s: State, p: Player, qs: Question[]) {
 }
 
 export type AnswerResult = { ok: boolean; correct: number; explain: string; gain: number; wait: number };
-export function answer(s: State, p: Player, n: number, choice: number, qs: Question[]): AnswerResult | null {
-  if (s.phase !== "running" || s.paused || !p.q || p.q.n !== n || !(choice in p.q.perm)) return null;
+/** Chấm một câu và ghi vào sổ của em. Phần thưởng do từng trò tự tính. */
+export function grade(s: Core, p: Player, n: number, choice: number, qs: Question[]): AnswerResult | null {
+  if (s.phase !== "running" || s.paused || !p.q || p.q.n !== n || !Object.hasOwn(p.q.perm, choice)) return null;
   const { qi, perm } = p.q;
   const q = qs[qi];
   const ok = perm[choice] === q.correct;
-  const team = teamOf(s, p);
   p.q = null;
   p.log.push([qi, ok ? 1 : 0]);
   let wait = 0;
-  if (ok) {
-    p.ok++; p.wrongRun = 0; p.coins += COINS_PER_CORRECT; p.earned += COINS_PER_CORRECT;
-    team.streak++;
-    if (s.storm !== null && team.streak >= streakNeeded(s, team.id)) {
-      team.streak = 0;
-      team.stormShieldUntil = s.t + STORM.shieldSecs;
-      team.drag = 1;
-      s.events.push({ k: "stormshield", team: team.id, text: `${team.name} bật lá chắn chống bão` });
-    }
-  } else {
-    p.bad++; team.streak = 0;
+  if (ok) { p.ok++; p.wrongRun = 0; }
+  else {
+    p.bad++;
     wait = WRONG_WAIT[Math.min(p.wrongRun, WRONG_WAIT.length - 1)];
     p.wrongRun++;
     p.lockUntil = s.t + wait;
   }
-  return { ok, correct: perm.indexOf(q.correct), explain: q.explain, gain: ok ? COINS_PER_CORRECT : 0, wait };
+  return { ok, correct: perm.indexOf(q.correct), explain: q.explain, gain: 0, wait };
+}
+
+export function answer(s: State, p: Player, n: number, choice: number, qs: Question[]): AnswerResult | null {
+  const r = grade(s, p, n, choice, qs);
+  if (!r) return null;
+  const team = teamOf(s, p);
+  if (!r.ok) { team.streak = 0; return r; }
+  p.coins += COINS_PER_CORRECT; p.earned += COINS_PER_CORRECT;
+  team.streak++;
+  if (s.storm !== null && team.streak >= streakNeeded(s, team.id)) {
+    team.streak = 0;
+    team.stormShieldUntil = s.t + STORM.shieldSecs;
+    team.drag = 1;
+    s.events.push({ k: "stormshield", team: team.id, text: `${team.name} bật lá chắn chống bão` });
+  }
+  return { ...r, gain: COINS_PER_CORRECT };
 }
 
 /** Giá hiện tại. Đồ nâng cấp nhân theo số thành viên để đội đông và đội ít công bằng. */
@@ -359,8 +377,10 @@ export function vote(s: State, p: Player, choice: number) {
 /** Thứ hạng từng em: chơi đội thì theo xu kiếm được, chơi cá nhân thì theo quãng đường. Bằng nhau thì cùng hạng. */
 export function playerRanks(s: State): { p: Player; rank: number }[] {
   const dist = new Map(s.teams.map((x) => [x.id, x.dist]));
-  const key = (p: Player) => (s.mode === "solo" ? dist.get(p.team)! : p.earned);
-  const list = Object.values(s.players).sort((a, b) => key(b) - key(a) || a.name.localeCompare(b.name, "vi"));
+  return rankBy(Object.values(s.players), (p) => (s.mode === "solo" ? dist.get(p.team)! : p.earned));
+}
+export function rankBy<P extends Player>(players: P[], key: (p: P) => number): { p: P; rank: number }[] {
+  const list = [...players].sort((a, b) => key(b) - key(a) || a.name.localeCompare(b.name, "vi"));
   let rank = 0;
   return list.map((p, i) => {
     if (i === 0 || key(p) !== key(list[i - 1])) rank = i + 1;

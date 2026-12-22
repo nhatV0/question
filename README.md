@@ -1,11 +1,11 @@
 # Game trắc nghiệm lớp học
 
-Game trực tiếp cho một lớp, tối đa 100 học sinh mỗi phòng. Hiện có trò 1: **Đường đua tử thần**.
+Game trực tiếp cho một lớp, tối đa 100 học sinh mỗi phòng. Hiện có hai trò dùng chung bộ câu hỏi: **Đường đua tử thần** và **Câu cá**.
 
 | Trang | Ai dùng |
 |---|---|
 | `/` | Học sinh: quét QR hoặc gõ mã phòng |
-| `/gv` | Giáo viên: chọn bộ câu hỏi, mở phòng, điều khiển trận, tải báo cáo |
+| `/gv` | Giáo viên: chọn bộ câu hỏi và trò chơi, mở phòng, điều khiển trận, tải báo cáo |
 | `/chieu?pin=…` | Màn hình chiếu, mở từ trang giáo viên |
 
 ## Chạy trên máy
@@ -18,16 +18,26 @@ npm run load     # 60 học sinh giả lập, cần npm run dev đang chạy
 npm run deploy   # đưa lên Cloudflare
 ```
 
-`node test/load.mjs <địa chỉ> <số học sinh> <số giây> <team|solo>` để thử với máy chủ thật.
+`node test/load.mjs <địa chỉ> <số học sinh> <số giây> <team|solo> <race|fish>` để thử với máy chủ thật.
 
 ## Cấu trúc
 
 - `src/config.ts`: mọi con số cân bằng (giá đồ, xu, thời gian chờ, độ dài đường đua). Chỉnh ở đây sau khi chơi thử.
-- `src/engine.ts`: luật chơi, không dính mạng hay giao diện.
+- `src/engine.ts`: phần hỏi đáp chung và luật Đường đua tử thần, không dính mạng hay giao diện.
+- `src/fish.ts`: luật Câu cá, dùng lại phần hỏi đáp của `engine.ts`. `src/fish-view.ts`: dữ liệu gửi tới từng máy.
 - `src/room.ts`: mỗi phòng là một Durable Object, giữ kết nối, chạy đồng hồ và lưu trạng thái 3 giây một lần.
 - `src/index.ts`: tạo phòng, kiểm dữ liệu gửi lên.
 - `web/src/art.ts`, `web/src/race.ts`: hình vẽ SVG và cảnh đua Canvas.
+- `web/src/brand/`: bộ hình dùng chung cho ba trò (nhân vật, cá, thuyền, bản đồ, biểu tượng). Quy tắc vẽ ở `docs/bo-nhan-dien.md`. Chưa trang nào dùng tới.
+- `web/src/fish-student.ts`, `web/src/lake-screen.ts`: phần riêng của Câu cá trên máy học sinh và màn hình chiếu.
 - `web/src/student.ts`, `teacher.ts`, `screen.ts`: ba trang.
+
+## Luật Câu cá
+
+- Đúng một câu thì kéo lên một con cá, cá bán ngay lấy xu. Sai thì xem đáp án rồi chờ, không mất xu.
+- Hết giờ, ai đang có nhiều xu nhất thì thắng. Mua đồ là tiêu xu, nên mua sớm có lời, cuối trận nên giữ lại.
+- Chơi theo đội thì điểm đội là xu trung bình mỗi bạn, và có thêm món Làm rối dây: 3 bạn ngẫu nhiên của một đội không trả lời được trong 6 giây, sau đó được miễn đòn 25 giây.
+- Em ở phần tư cuối bảng không vớt nhầm giày rách.
 
 ## Dữ liệu
 

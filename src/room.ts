@@ -1,15 +1,19 @@
 // Một phòng chơi = một Durable Object: giữ kết nối, chạy đồng hồ, lưu trạng thái.
 import { DurableObject } from "cloudflare:workers";
-import { ITEMS, MAX_PLAYERS, ROUTES, type ItemId } from "./config";
+import { ITEMS, MAX_PLAYERS, ROUTES, type Game, type ItemId } from "./config";
 import * as E from "./engine";
-import type { CarView, ClientMsg, HostTick, Report, ScreenTick, ServerMsg, StudentTick, World } from "./protocol";
+import * as F from "./fish";
+import { fishViews } from "./fish-view";
+import type { BaseWorld, CarView, ClientMsg, HostTick, Report, ScreenTick, ServerMsg, StudentTick, World } from "./protocol";
 
 const HOUR = 3600_000;
 const SAVE_EVERY = 3; // giây
+type AnyState = E.State | F.FishState;
+const isFish = (s: AnyState): s is F.FishState => s.game === "fish";
 type Attach = { role: "new" | "student" | "host" | "screen"; id?: string; tries: number };
 
 export class Room extends DurableObject<Env> {
-  private s: E.State | null = null;
+  private s: AnyState | null = null;
   private qs: E.Question[] = [];
   private pin = "";
   private token = "";
@@ -25,7 +29,7 @@ export class Room extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       const m = await ctx.storage.get(["state", "qs", "pin", "token"]);
       if (!m.has("state")) return;
-      this.s = m.get("state") as E.State;
+      this.s = m.get("state") as AnyState;
       this.qs = m.get("qs") as E.Question[];
       this.pin = m.get("pin") as string;
       this.token = m.get("token") as string;
@@ -34,9 +38,9 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Trả về null nếu mã PIN này đang có phòng khác dùng. */
-  async create(pin: string, qs: E.Question[], mode: E.Mode, minutes: number): Promise<string | null> {
+  async create(pin: string, qs: E.Question[], mode: E.Mode, minutes: number, game: Game): Promise<string | null> {
     if (this.s) return null;
-    this.s = E.newGame(mode, minutes, crypto.getRandomValues(new Uint32Array(1))[0]);
+    this.s = (game === "fish" ? F : E).newGame(mode, minutes, crypto.getRandomValues(new Uint32Array(1))[0]);
     this.qs = qs;
     this.pin = pin;
     this.token = crypto.randomUUID();
@@ -45,8 +49,9 @@ export class Room extends DurableObject<Env> {
     return this.token;
   }
 
-  async exists(): Promise<boolean> {
-    return !!this.s && this.s.phase !== "ended";
+  /** Tên trò nếu phòng còn mở, null nếu không có phòng hoặc trận đã xong. */
+  async open(): Promise<Game | null> {
+    return this.s && this.s.phase !== "ended" ? (this.s.game ?? "race") : null;
   }
 
   async report(token: string): Promise<Report | null> {
@@ -54,9 +59,10 @@ export class Room extends DurableObject<Env> {
     if (!s || !same(token, this.token)) return null;
     const names = new Map(s.teams.map((x) => [x.id, x.name]));
     return {
-      mode: s.mode, minutes: s.minutes, playedSecs: Math.round(s.t),
-      teams: E.ranking(s).map((x, i) => ({ name: x.name, dist: Math.round(x.dist), rank: i + 1 })),
-      players: E.playerRanks(s).map(({ p, rank }) => ({ id: p.id, name: p.name, team: names.get(p.team) ?? "", ok: p.ok, bad: p.bad, earned: p.earned, rank, log: p.log })),
+      game: s.game ?? "race", mode: s.mode, minutes: s.minutes, playedSecs: Math.round(s.t),
+      teams: isFish(s) ? F.teamRanks(s).map(({ team, score, rank }) => ({ name: team.name, score, rank }))
+        : E.ranking(s).map((x, i) => ({ name: x.name, score: Math.round(x.dist), rank: i + 1 })),
+      players: ranksOf(s).map(({ p, rank }) => ({ id: p.id, name: p.name, team: names.get(p.team) ?? "", ok: p.ok, bad: p.bad, coins: p.coins, earned: p.earned, rank, log: p.log })),
       questions: this.qs.map((q) => ({ text: q.text, answer: q.options[q.correct] })),
     };
   }
@@ -138,7 +144,7 @@ export class Room extends DurableObject<Env> {
     let id: string;
     do id = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000)); while (s.players[id]);
     try {
-      const p = E.join(s, id, name);
+      const p = isFish(s) ? F.join(s, id, name) : E.join(s, id, name);
       this.save();
       return p;
     } catch (e) { this.bye(ws, (e as Error).message, false); return null; }
@@ -150,10 +156,10 @@ export class Room extends DurableObject<Env> {
       for (const ws of this.ctx.getWebSockets()) {
         if ((ws.deserializeAttachment() as Attach).id === m.id) this.bye(ws, "Thầy cô đã mời em ra khỏi phòng.", false);
       }
-      E.leave(s, String(m.id));
+      if (isFish(s)) F.leave(s, String(m.id)); else E.leave(s, String(m.id));
     } else if (m.t === "host") {
       if (m.do === "start") {
-        try { E.start(s); } catch (e) { return this.toHosts({ t: "toast", ok: false, text: (e as Error).message }); }
+        try { if (isFish(s)) F.start(s); else E.start(s); } catch (e) { return this.toHosts({ t: "toast", ok: false, text: (e as Error).message }); }
         for (const [ws, p] of this.students()) this.sendQuestion(ws, p);
       }
       if (m.do === "pause" && s.phase === "running") s.paused = true;
@@ -162,7 +168,7 @@ export class Room extends DurableObject<Env> {
         this.last = Date.now();
         for (const [ws, p] of this.students()) this.sendQuestion(ws, p);
       }
-      if (m.do === "end") E.finish(s);
+      if (m.do === "end") { if (isFish(s)) F.finish(s); else E.finish(s); }
       this.runClock();
     }
     this.save();
@@ -174,17 +180,20 @@ export class Room extends DurableObject<Env> {
     const p = s.players[id];
     if (!p) return;
     if (m.t === "next") return this.sendQuestion(ws, p);
-    if (m.t === "vote") return E.vote(s, p, m.choice);
+    if (m.t === "vote") return isFish(s) ? undefined : E.vote(s, p, m.choice);
     if (m.t === "answer") {
-      const r = E.answer(s, p, m.n, Number(m.choice), this.qs);
+      const r = isFish(s) ? F.answer(s, p as F.Fisher, m.n, Number(m.choice), this.qs) : E.answer(s, p, m.n, Number(m.choice), this.qs);
       if (r) send(ws, { t: "result", n: m.n, ...r });
       if (r?.ok) this.sendQuestion(ws, p);
       else if (!r) this.sendQuestion(ws, p); // máy em bị lệch câu: gửi lại câu hiện tại
       this.sendTick(ws);
     }
     if (m.t === "buy") {
-      if (!Object.hasOwn(ITEMS, m.item)) return;
-      try { send(ws, { t: "toast", ok: true, item: m.item, text: E.buy(s, p, m.item as ItemId, m.target) }); }
+      if (!isFish(s) && !Object.hasOwn(ITEMS, m.item)) return;
+      try {
+        const text = isFish(s) ? F.buy(s, p as F.Fisher, m.item as F.FishItem, m.target) : E.buy(s, p, m.item as ItemId, m.target);
+        send(ws, { t: "toast", ok: true, item: m.item, text });
+      }
       catch (e) {
         if (!(e instanceof E.RuleError)) throw e;
         send(ws, { t: "toast", ok: false, item: m.item, text: e.message });
@@ -216,7 +225,8 @@ export class Room extends DurableObject<Env> {
   private catchUp() {
     if (!this.timer || !this.s) return;
     const now = Date.now();
-    E.advance(this.s, Math.min(5, (now - this.last) / 1000));
+    const dt = Math.min(5, (now - this.last) / 1000);
+    if (isFish(this.s)) F.advance(this.s, dt); else E.advance(this.s, dt);
     this.last = now;
   }
 
@@ -260,6 +270,7 @@ export class Room extends DurableObject<Env> {
       v.send(ws, a);
     }
     s.events = [];
+    if (isFish(s)) s.splash = [];
   }
   private sendTick(ws: WebSocket) {
     this.views([]).send(ws, ws.deserializeAttachment() as Attach);
@@ -267,6 +278,18 @@ export class Room extends DurableObject<Env> {
 
   private views(ev = this.s!.events) {
     const s = this.s!;
+    const base: BaseWorld = { t: "tick", game: s.game ?? "race", phase: s.phase, paused: s.paused, mode: s.mode, left: Math.max(0, Math.ceil(s.end - s.t)), ev };
+    let screen = "", host = "";
+    if (isFish(s)) {
+      const v = fishViews(s, base, this.pin);
+      return {
+        send: (ws: WebSocket, a: Attach) => {
+          if (a.role === "student") { const p = s.players[a.id!]; if (p) send(ws, v.student(p)); }
+          else if (a.role === "screen") sendRaw(ws, (screen ||= JSON.stringify(v.screen())));
+          else if (a.role === "host") sendRaw(ws, (host ||= JSON.stringify(this.hostView(base, v.standings(), v.ranks))));
+        },
+      };
+    }
     const order = E.ranking(s);
     const rankOf = new Map(order.map((x, i) => [x.id, i + 1]));
     const members = new Map<number, number>();
@@ -279,12 +302,12 @@ export class Room extends DurableObject<Env> {
       immune: s.t < x.immuneUntil, route: x.route, inStorm: s.storm !== null && x.dist < s.storm, stormShield: s.t < x.stormShieldUntil,
     });
     const world: World = {
-      t: "tick", phase: s.phase, paused: s.paused, mode: s.mode, left: Math.max(0, Math.ceil(s.end - s.t)), track: s.track,
+      ...base, game: "race", track: s.track,
       fork: s.fork && {
         opts: s.fork.opts.map((r) => ({ name: ROUTES[r].name, hint: ROUTES[r].hint })), resolved: s.fork.resolved,
         left: Math.max(0, Math.ceil((s.fork.resolved ? s.fork.branchEnd : s.fork.voteEnd) - s.t)),
       },
-      storm: s.storm === null ? null : round(s.storm, 2), ev,
+      storm: s.storm === null ? null : round(s.storm, 2),
     };
     const teamCache = new Map<number, Pick<StudentTick, "car" | "rivals">>();
     const teamView = (x: E.Team) => {
@@ -306,7 +329,6 @@ export class Room extends DurableObject<Env> {
       }
       return v;
     };
-    let screen = "", host = "";
     return {
       send: (ws: WebSocket, a: Attach) => {
         if (a.role === "student") {
@@ -326,14 +348,14 @@ export class Room extends DurableObject<Env> {
           } satisfies ScreenTick);
           sendRaw(ws, screen);
         } else if (a.role === "host") {
-          host ||= JSON.stringify(this.hostView(world, order, ranks));
+          host ||= JSON.stringify(this.hostView(base, order.slice(0, 5).map((x, i) => ({ name: x.name, color: x.color, score: Math.round(x.dist), rank: i + 1 })), ranks));
           sendRaw(ws, host);
         }
       },
     };
   }
 
-  private hostView(world: World, order: E.Team[], ranks: ReturnType<typeof E.playerRanks>): HostTick {
+  private hostView(world: BaseWorld, standings: HostTick["standings"], ranks: { p: E.Player; rank: number }[]): HostTick {
     const s = this.s!;
     const online = new Set<string>();
     for (const [, p] of this.students()) online.add(p.id);
@@ -341,10 +363,10 @@ export class Room extends DurableObject<Env> {
     for (const { p } of ranks) for (const [qi, ok] of p.log) { stat[qi].total++; stat[qi].ok += ok; }
     return {
       ...world, pin: this.pin, minutes: s.minutes,
-      cars: order.slice(0, 5).map((x, i) => ({ name: x.name, color: x.color, dist: Math.round(x.dist), rank: i + 1 })),
+      standings,
       players: ranks.map(({ p, rank }) => {
-        const x = E.teamOf(s, p);
-        return { id: p.id, name: p.name, team: s.mode === "team" ? x.name : "", color: x.color, online: online.has(p.id), ok: p.ok, bad: p.bad, earned: p.earned, rank };
+        const x = s.teams.find((x) => x.id === p.team);
+        return { id: p.id, name: p.name, team: s.mode === "team" ? (x?.name ?? "") : "", color: x?.color ?? (p as F.Fisher).color, online: online.has(p.id), ok: p.ok, bad: p.bad, coins: p.coins, earned: p.earned, rank };
       }),
       hard: stat.filter((q) => q.total >= 3 && q.ok < q.total).sort((a, b) => a.ok / a.total - b.ok / b.total).slice(0, 8),
     };
@@ -357,6 +379,7 @@ export class Room extends DurableObject<Env> {
   }
 }
 
+const ranksOf = (s: AnyState): { p: E.Player; rank: number }[] => (isFish(s) ? F.playerRanks(s) : E.playerRanks(s));
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 function send(ws: WebSocket, m: ServerMsg) { sendRaw(ws, JSON.stringify(m)); }
 function sendRaw(ws: WebSocket, m: string) {
