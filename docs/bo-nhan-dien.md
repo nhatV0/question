@@ -23,6 +23,12 @@ Ba trò dùng chung một thế giới: sa mạc sắt vụn dưới trời hoà
 - Trời hoàng hôn từ `sky-top` qua `sky-mid` tới `sky-low`, núi mặt bàn màu đất ở xa.
 - Ô đất bản đồ là hình thoi 128 x 64, cao 40. Vật thể đứng ở tâm ô, vẽ từ sau ra trước.
 
+## Trò Thế giới hậu tận thế
+
+- Hình ở `web/src/brand/isle.ts`. Bờ đảo viền màu đội, trên đảo có bảng tên đội.
+- Bốn mùa chỉ đổi màu biển, đất, tán cây và thứ rơi trên trời; công trình giữ nguyên. Tên mùa luôn đi kèm biểu tượng.
+- Ô hư là vũng nước trên bùn, không có lửa hay đổ máu.
+
 ## Không làm
 
 - Không máu, không vết thương. Trúng đòn thì dính bùn, dính sơn hoặc thấy sao.

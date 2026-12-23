@@ -6,6 +6,7 @@ import "./style.css";
 import type { Game } from "../../src/config";
 import { emblemSVG } from "./art";
 import { fishSVG } from "./brand/lake";
+import { citadelSVG } from "./brand/isle";
 
 sessionStorage.removeItem("taiLai"); // trang đã tải đủ
 
@@ -23,7 +24,7 @@ export function paint(el: HTMLElement, html: string) {
   el.innerHTML = html;
 }
 const TITLE: Record<Game | "all", [string, string, string]> = {
-  race: ["Đường đua", "Tử thần", emblemSVG], fish: ["Hồ", "Câu cá", fishSVG("rong")], all: ["Câu hỏi", "Tương tác", emblemSVG],
+  race: ["Đường đua", "Tử thần", emblemSVG], fish: ["Hồ", "Câu cá", fishSVG("rong")], isle: ["Thế giới", "Hậu tận thế", citadelSVG("#f2b92c", 1)], all: ["Câu hỏi", "Tương tác", emblemSVG],
 };
 /** Chưa biết phòng chơi trò nào thì dùng tên chung. */
 export const logo = (tag: "h1" | "div" = "h1", game: Game | "all" = "all") => { const [a, b, badge] = TITLE[game]; return `<${tag} class="logo"><span class="logo-badge">${badge}</span><span class="logo-text"><small>${a}</small>${b}</span></${tag}>`; };

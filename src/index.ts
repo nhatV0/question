@@ -1,4 +1,4 @@
-import { MINUTES, type Game } from "./config";
+import { GAMES, minutesFor, type Game } from "./config";
 import type { Mode, Question } from "./engine";
 export { Room } from "./room";
 
@@ -29,8 +29,8 @@ async function createRoom(req: Request, env: Env): Promise<Response> {
   if (!qs) return err(400, "Bộ câu hỏi không hợp lệ.");
   if (b.mode !== "team" && b.mode !== "solo") return err(400, "Chế độ chơi không hợp lệ.");
   const game = b.game ?? "race";
-  if (game !== "race" && game !== "fish") return err(400, "Không có trò chơi này.");
-  if (!(MINUTES as readonly unknown[]).includes(b.minutes)) return err(400, "Thời gian trận không hợp lệ.");
+  if (!(GAMES as readonly unknown[]).includes(game)) return err(400, "Không có trò chơi này.");
+  if (!(minutesFor(game as Game) as readonly unknown[]).includes(b.minutes)) return err(400, "Thời gian trận không hợp lệ.");
   for (let i = 0; i < 8; i++) {
     const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
     const host = await env.ROOM.getByName(pin).create(pin, qs, b.mode as Mode, b.minutes as number, game as Game);

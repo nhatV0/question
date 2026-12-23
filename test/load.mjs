@@ -1,12 +1,12 @@
 // Lớp học giả lập chơi qua mạng thật (WebSocket).
-// Dùng: node test/load.mjs [địa chỉ] [số học sinh] [số giây] [team|solo] [race|fish]
+// Dùng: node test/load.mjs [địa chỉ] [số học sinh] [số giây] [team|solo] [race|fish|isle]
 const [base = "http://localhost:8787", N = "60", SECS = "60", mode = "team", game = "race"] = process.argv.slice(2);
 const n = Number(N), secs = Number(SECS);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pct = (a, p) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))] ?? NaN;
 
 const questions = Array.from({ length: 20 }, (_, i) => ({ text: `Câu ${i}`, options: ["đúng", "sai 1", "sai 2", "sai 3"], correct: 0, explain: "Giải thích thử" }));
-const made = await fetch(`${base}/api/rooms`, { method: "POST", body: JSON.stringify({ questions, game, mode, minutes: 5 }) });
+const made = await fetch(`${base}/api/rooms`, { method: "POST", body: JSON.stringify({ questions, game, mode, minutes: game === "isle" ? 15 : 5 }) });
 if (!made.ok) throw new Error(`Không tạo được phòng: ${made.status}`);
 const { pin, host } = await made.json();
 console.log(`Phòng ${pin}, ${n} học sinh, ${secs} giây, trò ${game}, chế độ ${mode}`);
@@ -42,6 +42,12 @@ class Bot {
       this.coins = m.me.coins;
       if (game === "fish") {
         if (m.phase === "running" && Math.random() < 0.12) this.c.send({ t: "buy", item: ["rod", "bucket", "worm", "shrimp", "glow", "tangle"][Math.floor(Math.random() * 6)], target: m.foes[0]?.id });
+        return;
+      }
+      if (game === "isle") {
+        if (m.phase !== "running") return;
+        if (m.me.acts && Math.random() < 0.3) this.c.send({ t: "act", tool: m.me.job === "digger" ? "land" : ["citadel", "dock", "store", "wall"][Math.floor(Math.random() * 4)] });
+        if (Math.random() < 0.03) this.c.send({ t: "job", job: m.isle.food < m.isle.need ? "fisher" : ["digger", "builder"][Math.floor(Math.random() * 2)] });
         return;
       }
       if (m.phase === "running" && Math.random() < 0.12) this.c.send({ t: "buy", item: ["engine", "engine", "treads", "rocket", "mud", "mine", "shield", "repair"][Math.floor(Math.random() * 8)], target: m.rivals[0]?.id });

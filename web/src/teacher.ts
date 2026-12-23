@@ -1,4 +1,4 @@
-import { MINUTES, type Game } from "../../src/config";
+import { minutesFor, type Game } from "../../src/config";
 import type { Mode, Question } from "../../src/engine";
 import type { HostTick, Report, ServerMsg } from "../../src/protocol";
 import { renderSVG } from "uqr";
@@ -12,6 +12,7 @@ type Room = { pin: string; host: string; set: string; qs: Question[] };
 const GAMES: Record<Game, { name: string; note: string; mode: Mode; solo: string }> = {
   race: { name: "Đường đua tử thần", note: "xe tăng đua qua sa mạc", mode: "team", solo: "mỗi em một xe" },
   fish: { name: "Câu cá", note: "câu cá bán lấy xu", mode: "solo", solo: "mỗi em một thuyền" },
+  isle: { name: "Thế giới hậu tận thế", note: "xây đảo giữa biển qua bốn mùa", mode: "team", solo: "mỗi em một đảo" },
 };
 const app = $("#app");
 const load = <T>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? "") as T; } catch { return d; } };
@@ -43,14 +44,14 @@ function showSetup() {
       <p class="muted">Bộ câu hỏi lưu trong trình duyệt của máy này. Sang máy khác thì tải file Excel lên lại.</p></section>
     <section class="plate"><h2>2. Trò chơi</h2><div class="chips">${(Object.keys(GAMES) as Game[]).map((g) => radio("game", g, g === game, GAMES[g].name, GAMES[g].note)).join("")}</div></section>
     <section class="plate"><h2>3. Chế độ</h2><div class="chips">${radio("mode", "team", mode === "team", "Theo đội", "4 đội, máy tự chia đều")}${radio("mode", "solo", mode === "solo", "Cá nhân", GAMES[game].solo)}</div></section>
-    <section class="plate"><h2>4. Thời gian trận</h2><div class="chips">${MINUTES.map((m) => radio("minutes", m, m === minutes, `${m} phút`)).join("")}</div></section>
+    <section class="plate"><h2>4. Thời gian trận</h2><div class="chips">${minutesFor(game).map((m) => radio("minutes", m, m === minutes, `${m} phút`)).join("")}</div>${game === "isle" ? `<p class="muted">Trò này cần thời gian xây đảo và gặp đủ vài mùa nên trận ngắn nhất là 15 phút.</p>` : ""}</section>
     <button class="btn main big">Mở phòng</button></form>`);
   notice = "";
   const form = $<HTMLFormElement>("form");
   form.onchange = (e) => {
     const el = e.target as HTMLInputElement;
     if (el.name === "set") { chosen = el.value; errors = []; showSetup(); $<HTMLInputElement>(`input[value="${chosen}"]`).focus(); }
-    if (el.name === "game") { game = el.value as Game; mode = GAMES[game].mode; showSetup(); $<HTMLInputElement>(`input[value="${game}"]`).focus(); }
+    if (el.name === "game") { game = el.value as Game; mode = GAMES[game].mode; minutes = Math.max(minutes, minutesFor(game)[0]); showSetup(); $<HTMLInputElement>(`input[value="${game}"]`).focus(); }
     if (el.name === "mode") mode = el.value as Mode;
     if (el.name === "minutes") minutes = Number(el.value);
     if (el.type === "file" && el.files?.[0]) void upload(el.files[0]);
@@ -108,15 +109,15 @@ const forget = () => { room = null; localStorage.removeItem("phong"); };
 const link = () => `${location.origin}/?pin=${room!.pin}`;
 
 function draw(t: HostTick) {
-  const team = t.mode === "team", fish = t.game === "fish";
-  const score = (v: number) => (fish ? `${vn(v)} xu` : `${vn(v)} km`);
+  const team = t.mode === "team", fish = t.game === "fish", isle = t.game === "isle";
+  const score = (v: number) => (fish ? `${vn(v)} xu` : isle ? `${vn(v)} điểm` : `${vn(v)} km`);
   const kid = (p: HostTick["players"][number]) => `<li style="--c:${p.color}"><span class="n" title="${esc(p.name)}">${esc(p.name)}</span><code title="Mã vào lại">${p.id}</code><button data-kick="${p.id}" aria-label="Mời ${esc(p.name)} ra khỏi phòng">${UI.remove}</button></li>`;
   const away = t.players.filter((p) => !p.online);
   const screenBtn = `<a class="btn" href="/chieu?pin=${t.pin}" target="chieu">${UI.screen}Mở màn hình chiếu</a>`;
   const awayBox = away.length && t.phase !== "ended" ? `<section class="panel"><h2>${away.length} em đang rớt mạng</h2><p class="muted">Đọc mã cho em gõ lại. Đừng chiếu trang này lên bảng.</p><ul class="kids away">${away.map(kid).join("")}</ul></section>` : "";
   const hard = `<section class="panel"><h2>Câu cả lớp sai nhiều</h2>${t.hard.length ? `<ul class="hard">${t.hard.map((h) => `<li><b>${Math.round((h.ok / h.total) * 100)}%</b><span>${esc(room!.qs[h.qi]?.text ?? `Câu ${h.qi + 1}`)}<br><span class="muted">${h.ok}/${h.total} lượt đúng · Đáp án: ${esc(room!.qs[h.qi]?.options[room!.qs[h.qi].correct] ?? "")}</span></span></li>`).join("")}</ul><p class="muted">Bấm Tạm dừng nếu muốn giảng ngay.</p>` : `<p class="muted">Chưa đủ lượt trả lời để thống kê.</p>`}</section>`;
-  const cars = `<section class="panel"><h2>${team ? "Các đội" : fish ? "5 em giàu nhất" : "5 xe dẫn đầu"}</h2>${fish && team ? `<p class="muted">Tính xu trung bình mỗi bạn.</p>` : ""}<table>${t.standings.map((c) => `<tr><td class="num">${c.rank}</td><td><span class="team-tag" style="--c:${c.color}">${esc(c.name)}</span></td><td class="num">${score(c.score)}</td></tr>`).join("")}</table></section>`;
-  const table = `<section class="panel"><h2>${t.players.length} học sinh</h2><div class="scroll"><table><thead><tr><th>Hạng</th><th>Tên</th>${team ? "<th>Đội</th>" : ""}<th>Đúng</th><th>Sai</th><th>${fish ? "Xu đang có" : "Xu kiếm"}</th></tr></thead><tbody class="num">${t.players.map((p) => `<tr><td>${p.rank}</td><td>${esc(p.name)}</td>${team ? `<td><span class="team-tag" style="--c:${p.color}">${esc(p.team)}</span></td>` : ""}<td>${p.ok}</td><td>${p.bad}</td><td>${fish ? p.coins : p.earned}</td></tr>`).join("")}</tbody></table></div></section>`;
+  const cars = `<section class="panel"><h2>${team ? "Các đội" : fish ? "5 em giàu nhất" : isle ? "5 đảo dẫn đầu" : "5 xe dẫn đầu"}</h2>${fish && team ? `<p class="muted">Tính xu trung bình mỗi bạn.</p>` : ""}<table>${t.standings.map((c) => `<tr><td class="num">${c.rank}</td><td><span class="team-tag" style="--c:${c.color}">${esc(c.name)}</span></td><td class="num">${score(c.score)}</td></tr>`).join("")}</table></section>`;
+  const table = `<section class="panel"><h2>${t.players.length} học sinh</h2><div class="scroll"><table><thead><tr><th>Hạng</th><th>Tên</th>${team ? "<th>Đội</th>" : ""}<th>Đúng</th><th>Sai</th><th>${fish ? "Xu đang có" : isle ? "Việc đã làm" : "Xu kiếm"}</th></tr></thead><tbody class="num">${t.players.map((p) => `<tr><td>${p.rank}</td><td>${esc(p.name)}</td>${team ? `<td><span class="team-tag" style="--c:${p.color}">${esc(p.team)}</span></td>` : ""}<td>${p.ok}</td><td>${p.bad}</td><td>${fish ? p.coins : p.earned}</td></tr>`).join("")}</tbody></table></div></section>`;
 
   if (t.phase === "lobby") paint(app, shell(`<section class="plate pinbox"><div class="qr">${renderSVG(link())}</div><div><p>Mã phòng</p><p class="pin">${t.pin}</p><p class="muted">${esc(room!.set)} · ${GAMES[t.game].name} · ${team ? "theo đội" : "cá nhân"} · ${t.minutes} phút</p></div><div class="actions">${screenBtn}<button class="btn" data-copy>${UI.copy}Chép đường link</button></div></section>
     <section class="panel"><h2>${t.players.length} em trong phòng</h2>${t.players.length ? `<p class="muted">Số bên cạnh tên là mã vào lại của từng em. Đừng chiếu trang này lên bảng, hãy chiếu màn hình chiếu.</p><ul class="kids">${t.players.map(kid).join("")}</ul>` : `<p>Mở màn hình chiếu để cả lớp quét mã QR hoặc gõ mã phòng.</p>`}</section>

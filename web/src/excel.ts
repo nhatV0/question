@@ -61,12 +61,12 @@ export async function saveReport(r: Report) {
   for (const p of r.players) for (const [qi, ok] of p.log) { total[qi].n++; total[qi].ok += ok; }
   const order = total.map((t, i) => ({ ...t, i })).sort((a, b) => (a.n ? a.ok / a.n : 2) - (b.n ? b.ok / b.n : 2));
   const pct = (ok: number, n: number) => (n ? `${Math.round((ok / n) * 100)}%` : "Chưa ai gặp");
-  const fish = r.game === "fish";
+  const fish = r.game === "fish", isle = r.game === "isle";
   const people: Cell[][] = [
-    ["Hạng", "Họ tên", ...(r.mode === "team" ? ["Đội"] : []), "Số câu đúng", "Số câu sai", "Tỉ lệ đúng", "Xu kiếm được", ...(fish ? ["Xu cuối trận"] : [])].map(H),
+    ["Hạng", "Họ tên", ...(r.mode === "team" ? ["Đội"] : []), "Số câu đúng", "Số câu sai", "Tỉ lệ đúng", isle ? "Việc đã làm" : "Xu kiếm được", ...(fish ? ["Xu cuối trận"] : [])].map(H),
     ...r.players.map((p) => [p.rank, p.name, ...(r.mode === "team" ? [p.team] : []), p.ok, p.bad, pct(p.ok, p.ok + p.bad), p.earned, ...(fish ? [p.coins] : [])]),
   ];
-  const cars: Cell[][] = [["Hạng", r.mode === "team" ? "Đội" : "Xe", fish ? "Xu trung bình mỗi bạn" : "Quãng đường (km)"].map(H), ...r.teams.map((x) => [x.rank, x.name, x.score])];
+  const cars: Cell[][] = [["Hạng", r.mode === "team" ? "Đội" : isle ? "Đảo" : "Xe", isle ? "Điểm đảo" : fish ? "Xu trung bình mỗi bạn" : "Quãng đường (km)"].map(H), ...r.teams.map((x) => [x.rank, x.name, x.score])];
   const qs: Cell[][] = [["Câu", "Nội dung", "Đáp án đúng", "Lượt trả lời", "Lượt đúng", "Tỉ lệ đúng"].map(H), ...order.map((q) => [q.i + 1, T(r.questions[q.i].text), T(r.questions[q.i].answer), q.n, q.ok, pct(q.ok, q.n)])];
   // Ô ghi "đúng/lượt" vì một câu có thể lặp lại nhiều lần trong trận.
   const grid: Cell[][] = [
@@ -83,6 +83,6 @@ export async function saveReport(r: Report) {
     { data: qs, sheet: "Từng câu", stickyRowsCount: 1, columns: [{ width: 7 }, { width: 60 }, { width: 30 }, { width: 12 }, { width: 12 }, { width: 13 }] },
     { data: grid, sheet: "Em theo câu", stickyRowsCount: 1, stickyColumnsCount: 1, columns: [{ width: 26 }, ...r.questions.map(() => ({ width: 8 }))] },
     // Câu cá chơi cá nhân thì không có đội hay xe, trang này trống nên bỏ.
-    ...(r.teams.length ? [{ data: cars, sheet: fish ? "Kết quả đội" : "Kết quả đua", columns: [{ width: 7 }, { width: 26 }, { width: 24 }] }] : []),
+    ...(r.teams.length ? [{ data: cars, sheet: isle ? "Kết quả đảo" : fish ? "Kết quả đội" : "Kết quả đua", columns: [{ width: 7 }, { width: 26 }, { width: 24 }] }] : []),
   ]).toFile(`bao-cao-${day}.xlsx`);
 }
