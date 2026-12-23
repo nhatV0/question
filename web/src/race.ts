@@ -116,7 +116,7 @@ type Shot = { from: number; to: number; at: number };
 type Car = CarView & { rank: number; members?: number };
 type Seen = { car: Car; dist: number; spin: number; slot: number; x: number; y: number; k: number; band: number; shake: number; pop: { icon: "crate"; until: number } | null; flash: number };
 
-export type RaceOpts = { onlyCar?: number; labels?: boolean };
+export type RaceOpts = { /** Xe của em trên máy học sinh: vẽ to hơn, bảng tên màu vàng. */ me?: number; labels?: boolean };
 
 export class Race {
   private c: CanvasRenderingContext2D;
@@ -129,6 +129,8 @@ export class Race {
   private raf = 0;
   private storm: number | null = null;
   private quake = 0;
+  /** Chiều cao nhìn thấy của khung ảo. */
+  private vis = VH;
   private bands: { scene: Scene; cars: Seen[] }[] = [];
 
   constructor(private cv: HTMLCanvasElement, private o: RaceOpts = {}) {
@@ -211,48 +213,50 @@ export class Race {
   private band(scene: Scene, cars: Seen[], idx: number, x0: number, y0: number, W: number, H: number, now: number, dt: number, moving: boolean) {
     const { c } = this;
     const w = this.world!;
-    const solo = this.o.onlyCar !== undefined;
-    // Khung ảo cao VH; khi dải thấp (điện thoại, ngã rẽ) thì cắt bớt trời.
-    const top = solo ? 330 : W / H > 3 ? 230 : 0;
-    const k = H / (VH - top);
-    const vw = W / k;
+    // Khung ảo cao VH. Dải thấp thì cắt bớt trời; điện thoại cầm dọc thì phóng nền và kéo dài mặt đường cho kín màn hình.
+    const tall = W / H < 0.9;
+    const top = W / H > 3 ? 230 : 0;
+    const k = tall ? Math.max(W / 760, H / 1240) : H / (VH - top);
+    const vw = W / k, vis = (this.vis = H / k + top);
+    const hz = tall ? Math.min(500, vis * 0.36) : HORIZON, z = hz / HORIZON, rz = (vis - hz) / (VH - HORIZON);
+    const ry = (y: number) => hz + (y - HORIZON) * rz;
     let t = tiles.get(scene);
     if (!t) tiles.set(scene, (t = build(scene)));
     c.save();
     c.beginPath(); c.rect(x0, y0, W, H); c.clip();
     c.translate(x0, y0); c.scale(k, k); c.translate(0, -top);
-    const strip = (cv: HTMLCanvasElement, y: number, f: number) => { const off = -((this.scroll * f) % TILE); for (let x = off; x < vw; x += TILE) c.drawImage(cv, Math.floor(x), y); };
-    strip(t.sky, 0, 0.01); strip(t.far, HORIZON - 316, 0.06); strip(t.mid, HORIZON - 344, 0.3); strip(t.road, HORIZON, 1);
+    const strip = (cv: HTMLCanvasElement, y: number, f: number, sx = 1, sy = sx) => { const tw = TILE * sx, off = -((this.scroll * f) % tw); for (let x = off; x < vw; x += tw) c.drawImage(cv, Math.floor(x), y, tw, cv.height * sy); };
+    strip(t.sky, 0, 0.01, z); strip(t.far, hz - 316 * z, 0.06, z); strip(t.mid, hz - 344 * z, 0.3, z); strip(t.road, hz, 1, 1, rz);
 
     // Vị trí ngang nén bằng tanh: xe dẫn xa tới đâu cũng còn trong màn hình.
     const mean = cars.reduce((a, s) => a + s.dist, 0) / cars.length;
     const at = (d: number) => vw * (0.5 + 0.25 * Math.tanh((d - mean) / 55));
     const n = cars.length;
-    const lane = (i: number) => (solo ? 690 : n === 1 ? 640 : 500 + (i * 206) / (n - 1));
+    const lane = (i: number) => ry(n === 1 ? 640 : 500 + (i * 206) / (n - 1));
 
     const prop = (key: string, make: () => string, x: number, y: number, pw: number, ph: number) => { const i = img(key, make); if (ready(i)) c.drawImage(i, x - pw / 2, y - ph, pw, ph); };
-    if (!solo && w.phase !== "ended") {
-      if (mean < 12) prop("start", () => gateSVG("start"), at(0) + 130 - Math.max(0, mean) * 90, 640, 330, 346);
-      if (w.fork && !w.fork.resolved && idx === 0) prop("sign", () => signSVG, vw - 190, 520, 170, 204);
+    if (w.phase !== "ended") {
+      if (mean < 12) prop("start", () => gateSVG("start"), at(0) + 130 - Math.max(0, mean) * 90, ry(640), 330, 346);
+      if (w.fork && !w.fork.resolved && idx === 0) prop("sign", () => signSVG, vw - 190, ry(520), 170, 204);
     }
-    if (!solo && w.track - mean < 90) prop("finish", () => gateSVG("finish"), at(w.track), 700, 380, 400);
-    if (scene === "desert") for (const m of w.mines) prop("mine", () => mineSVG, at(m.pos), 712 - (m.id % 3) * 60, 78, 52);
+    if (w.track - mean < 90) prop("finish", () => gateSVG("finish"), at(w.track), ry(700), 380, 400);
+    if (scene === "desert") for (const m of w.mines) prop("mine", () => mineSVG, at(m.pos), ry(712 - (m.id % 3) * 60), 78, 52);
 
     this.dust(dt, idx, moving, false);
     // Xe sát nhau thì xếp so le theo thứ hạng, để không chồng lên nhau.
     const order = [...cars].sort((a, b) => a.car.rank - b.car.rank);
     cars.forEach((s, i) => {
       s.slot += (((n - 1) / 2 - order.indexOf(s)) * Math.min(150, (vw * 0.42) / n) - s.slot) * Math.min(1, dt * 3);
-      s.band = idx; s.k = solo ? 0.62 : n > 4 ? 0.42 + i * 0.02 : 0.5 + i * 0.035;
-      s.x = solo ? vw * 0.5 : at(s.dist) + s.slot; s.y = lane(i);
+      s.band = idx; s.k = s.car.id === this.o.me ? (tall ? 0.74 : 0.62) : n > 4 ? 0.42 + i * 0.02 : 0.5 + i * 0.035;
+      s.x = at(s.dist) + s.slot; s.y = lane(i);
       this.car(s, now, moving, dt);
     });
     this.fly(idx, now);
     this.dust(0, idx, moving, true);
-    if (this.storm !== null && moving && !solo) this.fog(at(this.storm), now);
-    if (solo && cars[0]?.car.inStorm) { c.fillStyle = "rgba(142,196,44,.38)"; c.fillRect(0, 0, vw, VH); }
-    if (!solo) strip(t.front, VH - 96, 1.35);
-    if (this.o.labels) for (const s of cars) this.label(s);
+    if (this.storm !== null && moving) this.fog(at(this.storm), now);
+    if (cars.some((s) => s.car.id === this.o.me && s.car.inStorm)) { c.fillStyle = "rgba(142,196,44,.38)"; c.fillRect(0, 0, vw, vis); }
+    strip(t.front, vis - 96, 1.35);
+    if (this.o.labels) for (const s of cars) this.label(s, vw);
     c.restore();
   }
 
@@ -338,15 +342,15 @@ export class Race {
     const x = Math.max(60, edge);
     const g = c.createLinearGradient(0, 0, x + 120, 0);
     g.addColorStop(0, "rgba(96,140,24,.92)"); g.addColorStop(0.7, "rgba(142,196,44,.68)"); g.addColorStop(1, "rgba(183,224,74,0)");
-    c.fillStyle = g; c.fillRect(0, 0, x + 120, VH);
+    c.fillStyle = g; c.fillRect(0, 0, x + 120, this.vis);
     c.fillStyle = "rgba(150,205,52,.55)";
     c.beginPath();
-    for (let i = 0; i < 12; i++) { const y = i * 68 + Math.sin(now / 600 + i * 2) * 14, r = 58 + (i % 3) * 22 + Math.sin(now / 420 + i) * 8; const cx = x - 20 + Math.sin(now / 500 + i * 1.7) * 26; c.moveTo(cx + r, y); c.arc(cx, y, r, 0, 7); }
+    for (let i = 0; i < this.vis / 64; i++) { const y = i * 68 + Math.sin(now / 600 + i * 2) * 14, r = 58 + (i % 3) * 22 + Math.sin(now / 420 + i) * 8; const cx = x - 20 + Math.sin(now / 500 + i * 1.7) * 26; c.moveTo(cx + r, y); c.arc(cx, y, r, 0, 7); }
     c.fill();
     if (!calm && Math.random() < 0.02) { c.strokeStyle = "#f3ffc4"; c.lineWidth = 7; c.beginPath(); let lx = Math.random() * x, ly = 0; c.moveTo(lx, ly); while (ly < 480) c.lineTo((lx += (Math.random() - 0.5) * 110), (ly += 70)); c.stroke(); }
   }
 
-  private label(s: Seen) {
+  private label(s: Seen, vw: number) {
     const { c } = this;
     const v = s.car;
     const y = s.y - 285 * s.k - (v.shield ? 26 : 0);
@@ -354,8 +358,8 @@ export class Race {
     const name = v.name.length > 14 ? `${v.name.slice(0, 13)}…` : v.name;
     const sp = `${v.speed} km/h`;
     const nw = c.measureText(name).width; c.font = "600 21px 'Lexend Variable', sans-serif"; const sw = c.measureText(sp).width;
-    const w = 46 + nw + 18 + sw + 18, x = Math.max(8, Math.min(s.x - w / 2, this.cv.clientWidth * 9));
-    c.lineWidth = 5; c.strokeStyle = INK; c.fillStyle = "#fff6e3"; c.beginPath(); c.roundRect(x, y - 21, w, 42, 9); c.fill(); c.stroke();
+    const w = 46 + nw + 18 + sw + 18, x = Math.max(8, Math.min(s.x - w / 2, vw - w - 8));
+    c.lineWidth = 5; c.strokeStyle = INK; c.fillStyle = v.id === this.o.me ? "#ffd766" : "#fff6e3"; c.beginPath(); c.roundRect(x, y - 21, w, 42, 9); c.fill(); c.stroke();
     c.fillStyle = v.color; c.beginPath(); c.roundRect(x, y - 21, 38, 42, [9, 0, 0, 9]); c.fill(); c.stroke();
     c.textBaseline = "middle"; c.textAlign = "center"; c.fillStyle = INK; c.font = "24px Bungee, sans-serif"; c.fillText(String(v.rank), x + 19, y + 2);
     c.textAlign = "left"; c.font = "700 25px 'Lexend Variable', sans-serif"; c.fillText(name, x + 48, y + 1);

@@ -6,6 +6,7 @@ import { dataUrl, ICONS } from "./art";
 import { ICONS2 } from "./brand/icons";
 import { FOOD_ICON } from "./brand/isle";
 import { boatSVG, fishSVG, RARITY } from "./brand/lake";
+import { LAKE_MID, lakeBackSVG } from "./brand/scenes";
 import { HAIRS, type Person } from "./brand/people";
 import { esc, vn } from "./ui";
 
@@ -20,19 +21,20 @@ const stars = (id: FishId) => "★".repeat(RARITY[FISH[id].rarity].stars);
 
 export const lobbyNote = `<p>Trả lời đúng để câu cá, cá bán ngay lấy xu. Hết giờ, ai nhiều xu nhất thì thắng.</p>`;
 
-export const strip = (t: FishTick, name: string) => `<div class="mini-lake"><div class="boat">${boatImg(t.me.color, name, t.me.rod)}</div></div>`;
+/** Mặt hồ kín phần chơi. Thuyền vẽ riêng trong `.hull` để đổi cần câu mà không dựng lại cả hồ. */
+export const lakeHTML = `<div class="my-lake"><img class="back" alt="" src="${dataUrl(lakeBackSVG())}">${(["chep", "tre", "koi", "ro"] as const).map((f, i) => `<img alt="" class="swim" style="--y:${[78, 88, 82, 93][i]}%;--d:${22 + i * 6}s;--w:${62 + (i % 2) * 22}px;animation-delay:-${i * 8}s" src="${dataUrl(fishSVG(f))}">`).join("")}<div class="boat"><div class="hull"></div><svg class="wake" viewBox="0 0 560 60" preserveAspectRatio="none" aria-hidden="true"><path fill="${LAKE_MID}" d="M0 14 Q35 2 70 14 T140 14 T210 14 T280 14 T350 14 T420 14 T490 14 T560 14 V60 H0Z"/></svg></div></div>`;
 export const gear = (t: FishTick) => `${RODS[t.me.rod].name}${t.me.bait ? ` · ${BAITS[t.me.bait.id].name} còn ${t.me.bait.left} lần` : ""}`;
 export const place = (t: FishTick) => (t.team ? `${t.team.name}: thứ ${t.team.rank}/${t.team.of}` : `Hạng ${t.me.rank}/${t.me.of}`);
 
-/** Trò 3 cũng câu cá, nhưng được lương thực thay vì xu. */
+/** Con cá hiện giữa cảnh chơi; nút kéo cá là nút lớn bên dưới. Trò 3 cũng câu cá, nhưng được lương thực thay vì xu. */
 export function haulHTML(stage: "bite" | "show", r: Extract<ServerMsg, { t: "result" }>): string {
-  if (stage === "bite") return `<div class="haul bite" role="status"><b>Đúng rồi! Cá cắn câu!</b><button class="btn main big" data-pull>Kéo lên!</button></div>`;
+  if (stage === "bite") return `<div class="haul bite" role="status"><b>Đúng rồi! Cá cắn câu!</b></div>`;
   const f = FISH[r.fish!], look = RARITY[f.rarity];
-  return `<div class="haul landed ${f.rarity}" role="status"><span class="rarity" style="--c:${look.color}">${look.name} ${stars(r.fish!)}</span><div class="art">${fishSVG(r.fish!)}</div><b>${f.name}</b><span class="gain num">${r.food ? FOOD_ICON : ICONS.coin}+${r.gain} ${r.food ? "lương thực" : "xu"}</span>${r.first ? `<span class="new">Lần đầu em câu được!</span>` : ""}<button class="btn" data-skip>Câu tiếp theo</button></div>`;
+  return `<div class="haul landed ${f.rarity}" role="status"><span class="rarity" style="--c:${look.color}">${look.name} ${stars(r.fish!)}</span><div class="art">${fishSVG(r.fish!)}</div><b>${f.name}</b><span class="gain num">${r.food ? FOOD_ICON : ICONS.coin}+${r.gain} ${r.food ? "lương thực" : "xu"}</span>${r.first ? `<span class="new">Lần đầu em câu được!</span>` : ""}</div>`;
 }
 
-export function status(t: FishTick, id: FishItem): { ok: boolean; text: string } {
-  const lack = (price: number) => (t.me.coins < price ? { ok: false, text: `Còn thiếu ${price - t.me.coins} xu` } : { ok: true, text: "Mua được" });
+export function status(t: FishTick, id: FishItem): { ok: boolean; text: string; /** Chỉ thiếu xu. */ poor?: boolean } {
+  const lack = (price: number) => (t.me.coins < price ? { ok: false, text: `Còn thiếu ${price - t.me.coins} xu`, poor: true } : { ok: true, text: "Mua được" });
   if (id === "rod" || id === "bucket") { const p = t.me.prices[id]; return p === null ? { ok: false, text: "Đã tối đa" } : lack(p); }
   if (id === "tangle") return t.team!.ready ? { ok: false, text: `Hồi sau ${t.team!.ready} giây` } : t.foes.length ? lack(TANGLE.price) : { ok: false, text: "Không có đội khác" };
   if (t.me.bait) return { ok: false, text: t.me.bait.id === id ? `Đang dùng, còn ${t.me.bait.left} lần` : "Đang dùng mồi khác" };
