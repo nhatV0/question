@@ -37,7 +37,7 @@ npm run deploy   # đưa lên Cloudflare
 ## Màn hình của học sinh
 
 - Cảnh chơi chiếm gần hết màn hình. Câu hỏi và cửa hàng là cửa sổ bật lên, không có thẻ riêng.
-- Câu hỏi mở khi em bấm nút lớn, bấm vào cảnh chơi, bấm một ô sáng (trò 3) hoặc bấm món đồ còn thiếu xu. Đúng thì cửa sổ tự đóng, việc em chọn được làm luôn; sai thì cửa sổ ở lại hiện đáp án và giải thích.
+- Câu hỏi mở khi em bấm nút lớn, bấm vào cảnh chơi, bấm một ô sáng (trò 3) hoặc bấm món đồ còn thiếu xu. Các câu nối tiếp nhau cho tới khi em bấm "Về game". Đúng thì xu, cá hoặc việc trên đảo được cộng ngay trong lúc đó (trò 3: câu đầu làm ở ô em bấm, các câu sau máy chọn ô); sai thì hiện đáp án và giải thích rồi sang câu mới.
 - Ngã rẽ ở trò 1 tự bật cửa sổ bỏ phiếu. Thầy cô tạm dừng thì cửa sổ đóng tạm.
 - Khung chung nằm ở `web/src/student.ts` (`showPlay`, `act`, `drawAsk`).
 
