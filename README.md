@@ -34,6 +34,13 @@ npm run deploy   # đưa lên Cloudflare
 - `web/src/isle-sea.ts`: bản đồ biển đảo vẽ bằng Canvas. `web/src/isle-student.ts`, `web/src/isle-screen.ts`: phần riêng của trò 3 trên máy học sinh và màn hình chiếu.
 - `web/src/student.ts`, `teacher.ts`, `screen.ts`: ba trang.
 
+## Màn hình của học sinh
+
+- Cảnh chơi chiếm gần hết màn hình. Câu hỏi và cửa hàng là cửa sổ bật lên, không có thẻ riêng.
+- Câu hỏi mở khi em bấm nút lớn, bấm vào cảnh chơi, bấm một ô sáng (trò 3) hoặc bấm món đồ còn thiếu xu. Đúng thì cửa sổ tự đóng, việc em chọn được làm luôn; sai thì cửa sổ ở lại hiện đáp án và giải thích.
+- Ngã rẽ ở trò 1 tự bật cửa sổ bỏ phiếu. Thầy cô tạm dừng thì cửa sổ đóng tạm.
+- Khung chung nằm ở `web/src/student.ts` (`showPlay`, `act`, `drawAsk`).
+
 ## Luật Câu cá
 
 - Đúng một câu thì kéo lên một con cá, cá bán ngay lấy xu. Sai thì xem đáp án rồi chờ, không mất xu.

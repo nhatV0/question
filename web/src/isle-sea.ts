@@ -50,7 +50,7 @@ export class Sea {
   }
 }
 
-type Opts = { /** Chỉ nhìn đảo này; bỏ trống thì nhìn cả bản đồ. */ isle?: number; labels?: boolean; onPick?: (s: Spot) => void };
+type Opts = { /** Chỉ nhìn đảo này; bỏ trống thì nhìn cả bản đồ. */ isle?: number; labels?: boolean; onPick?: (s: Spot) => void; /** Bấm vào bản đồ lúc không có ô nào sáng. */ onTap?: () => void };
 export class SeaView {
   private g: CanvasRenderingContext2D;
   private land = document.createElement("canvas");
@@ -97,6 +97,7 @@ export class SeaView {
         const far = (s: Spot) => { const [a, c] = iso(...s); return Math.hypot(a - wx, (c - wy) * 2); };
         const best = this.lit.reduce<Spot | null>((m, s) => (!m || far(s) < far(m) ? s : m), null);
         if (best && far(best) < Math.max(80, 30 / k)) this.o.onPick!(best);
+        else if (!this.lit.length) this.o.onTap?.();
       }
       from = null;
     };
@@ -112,7 +113,7 @@ export class SeaView {
       x0 -= 150; x1 += 150; y0 -= 130; y1 += 80;
     }
     let k = Math.min(w / (x1 - x0), h / (y1 - y0));
-    if (this.o.isle !== undefined) k = Math.min(0.75, this.o.onPick ? Math.max(0.3, k) : k);
+    if (this.o.isle !== undefined) k = Math.min(1.1, Math.max(0.3, k));
     this.cam = { k, x: w / 2 - ((x0 + x1) / 2) * k + this.pan[0], y: h / 2 - ((y0 + y1) / 2) * k + this.pan[1] };
   }
 
