@@ -97,7 +97,13 @@ function connect() {
 
 function on(m: ServerMsg) {
   if (m.t === "you") { code = m.code; name = m.name; keep(pin, code); view = "lobby"; return; }
-  if (m.t === "bye") { keep(pin, null); return showJoin(m.text, false); }
+  if (m.t === "bye") {
+    keep(pin, null);
+    if (!m.gone) return showJoin(m.text, false);
+    pin = ""; game = "all"; // mã cũ hết dùng được: để trống cho em gõ mã mới, tải lại trang cũng không hiện lại
+    history.replaceState(null, "", "/");
+    return showJoin(`${m.text} Em nhập mã phòng mới nhé.`, false);
+  }
   if (m.t === "toast") {
     if (m.item === "code") { keep(pin, null); return showJoin(m.text, code !== ""); }
     toast(m.text, m.ok);

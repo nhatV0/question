@@ -54,6 +54,10 @@ export default {
       const r = await room.report(req.headers.get("Authorization")?.replace("Bearer ", "") ?? "");
       return r ? Response.json(r) : err(403, "Không có quyền xem báo cáo, hoặc phòng đã đóng.");
     }
+    if (req.method === "DELETE") {
+      const ok = await room.stop(req.headers.get("Authorization")?.replace("Bearer ", "") ?? "");
+      return ok ? Response.json({ ok }) : err(403, "Máy này không có quyền điều khiển phòng.");
+    }
     const game = await room.open();
     return game ? Response.json({ ok: true, game }) : err(404, "Không có phòng này.");
   },

@@ -51,7 +51,7 @@ dialog::backdrop { background: rgb(42 23 16 / .6); } dialog .row { display: flex
 
 /* Cảnh chơi chiếm hết chỗ giữa thanh điểm và hàng nút; câu hỏi và cửa hàng là cửa sổ bật lên trên. */
 .play { height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--sand); overflow: hidden; }
-.field { grid-area: 2 / 1; position: relative; overflow: hidden; border-block: var(--line); background: #e0a75f; cursor: pointer; } .field > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.play > .field { grid-area: 2 / 1; position: relative; overflow: hidden; border-block: var(--line); background: #e0a75f; cursor: pointer; } .play > .field > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .over-field { position: absolute; inset: 8px 8px auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; pointer-events: none; } .notes { width: 100%; } .notes .storm-note { margin: 0 auto; } .storm-note.pause { text-align: center; }
 .tag { background: var(--paper); border: 2px solid var(--ink); border-radius: 8px; padding: 1px 9px; font-weight: 700; font-size: .88rem; } .tag.stat { font-weight: 500; font-size: .82rem; }
 .news { position: absolute; inset: auto 0 0; background: rgb(42 23 16 / .82); color: #fff; font-size: .95rem; font-weight: 500; padding: 5px 10px; text-align: center; pointer-events: none; }
@@ -154,7 +154,7 @@ details summary { cursor: pointer; font-weight: 600; min-height: 32px; } .previe
 
 /* ---- Trò Thế giới hậu tận thế ---- */
 .lobby-car.keep { width: min(52vw, 220px); }
-.field:has(.stat) { background: linear-gradient(#f3a45a, #fbdc9a); } .field:has(.stat) canvas { touch-action: none; cursor: grab; }
+.play > .field:has(.stat) { background: linear-gradient(#f3a45a, #fbdc9a); } .play > .field:has(.stat) canvas { touch-action: none; cursor: grab; }
 .job-note { font-size: .88rem; line-height: 1.35; }
 .jobs, .tools { display: grid; gap: 6px; } .jobs { grid-template-columns: repeat(3, 1fr); } .tools { grid-template-columns: repeat(4, 1fr); }
 .jobs button, .tools button { font: 500 .8rem/1.2 var(--body); color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 10px; padding: 4px; cursor: pointer; }
