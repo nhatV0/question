@@ -24,7 +24,7 @@ let name = "";
 let view: "join" | "lobby" | "play" | "over" = "join";
 let game: Game | "all" = "all";
 let tick: StudentTick | FishTick | IsleTick | null = null;
-/** Trò 3: bản đồ đảo, và ô em định làm khi trả lời đúng câu đang mở. */
+/** Trò 3: bản đồ đảo, và việc làm luôn sau mỗi câu đúng khi cửa sổ còn mở. `at` là ô em bấm, chỉ dùng cho câu đầu. */
 let isle: Isle.Island | null = null, plan: { at?: Spot } | null = null;
 /** Cửa sổ đang mở trên cảnh chơi. `why` là dòng đầu của cửa sổ câu hỏi. */
 let open: "ask" | "shop" | null = null, why = "", forkShut = false, shown: "ask" | "shop" | "fork" | null = null;
@@ -128,17 +128,20 @@ function on(m: ServerMsg) {
       clearTimeout(nextTimer);
       haul = { stage: "bite", coins: tick ? wealth(tick) : 0, next: null };
       nextTimer = window.setTimeout(pull, 2000); // em không bấm thì cá tự lên
-      open = plan = null;
-      drawAsk();
+      plan = null;
+      if (open === "ask") pull(); else drawAsk(); // đang trả lời liên tục thì cá lên luôn trong cửa sổ, khỏi bấm thêm
       return;
     }
     drawAsk();
-    if (m.ok) setTimeout(() => { // kịp thấy mình đúng rồi trở lại cảnh chơi
-      if (open === "ask") open = null;
-      if (plan) isle?.go(plan.at); // làm luôn việc em đã chọn trước khi trả lời
-      plan = null;
-      drawAsk(); bump();
-    }, 750);
+    if (m.ok) {
+      const job = plan; // giữ lại, lỡ em tắt cửa sổ ngay thì việc vẫn được làm
+      if (plan) plan = {};
+      setTimeout(() => {
+        if (job) isle?.go(job.at);
+        if (open === "ask") why = reason();
+        drawAsk(); bump();
+      }, 750);
+    }
     else { clearTimeout(nextTimer); nextTimer = window.setTimeout(() => net?.send({ t: "next" }), m.wait * 1000); }
     return;
   }
@@ -169,7 +172,11 @@ function nextUp() {
   haul = null;
   if (next) ask(next); else { q = result = null; drawAsk(); }
 }
-function ask(m: Msg<"q">) { q = m; result = null; picked = -1; drawAsk(); document.querySelector(".pop .card")?.scrollTo(0, 0); }
+function ask(m: Msg<"q">) { q = m; result = null; picked = -1; drawAsk();
+  const card = document.querySelector<HTMLElement>(".pop .card");
+  card?.scrollTo(0, 0);
+  if (shown === "ask") card?.focus({ preventScroll: true }); // nút vừa bấm đã biến mất
+}
 
 function onTick() {
   const t = tick!;
@@ -258,7 +265,7 @@ function showPlay() {
   <div class="field">${g === "fish" ? Fish.lakeHTML : `<canvas role="img" aria-label="${g === "isle" ? "Bản đồ đảo của em" : "Đường đua"}"></canvas>`}
     <div class="over-field"><span class="tag spd num"></span><span class="tag pos"></span>${g === "isle" ? `<span class="tag stat num"></span>` : ""}<div class="notes"></div></div><div class="catch"></div><p class="news" role="status" hidden></p></div>
   <footer class="dock"><div class="extra"></div><div class="row">${g === "isle" ? "" : `<button class="btn big shopbtn" data-go>Cửa hàng<span class="can" hidden></span></button>`}<button class="btn main big act" data-act></button></div></footer>
-  <div class="pop" hidden><section class="card" role="dialog" aria-modal="true" aria-labelledby="pop-name" tabindex="-1"><header><h2 id="pop-name"></h2><button class="btn small" data-shut aria-label="Đóng">${UI.remove}</button></header><div class="body"></div></section></div>`;
+  <div class="pop" hidden><section class="card" role="dialog" aria-modal="true" aria-labelledby="pop-name" tabindex="-1"><header><h2 id="pop-name"></h2><button class="btn small" data-shut >${UI.remove}Về game</button></header><div class="body"></div></section></div>`;
   shown = null;
   race?.destroy();
   race = g === "race" ? new Race($<HTMLCanvasElement>("canvas"), { me: (tick as StudentTick).car.id, labels: true }) : null;
@@ -266,9 +273,15 @@ function showPlay() {
 }
 
 // ---- Thao tác trong cảnh chơi mở câu hỏi ----
-function openAsk(text?: string) {
-  const g = tick!.game;
-  why = text ?? (g === "race" ? "Trả lời đúng để nhận xu" : g === "fish" ? "Trả lời đúng để cá cắn câu" : plan ? `Trả lời đúng để ${isle!.act.name.toLowerCase()}` : tick!.game === "isle" && tick!.me.job === "fisher" ? "Trả lời đúng để cá cắn câu" : "Trả lời đúng để có thêm lượt");
+const reason = () => {
+  const t = tick!;
+  if (t.game === "race") return "Trả lời đúng để nhận xu";
+  if (t.game === "fish" || t.me.job === "fisher") return "Trả lời đúng để cá cắn câu";
+  return plan && isle!.act.ok ? `Trả lời đúng để ${isle!.act.name.toLowerCase()}` : "Trả lời đúng để có thêm lượt";
+};
+/** Mở câu hỏi. Các câu nối tiếp nhau cho tới khi em tắt cửa sổ. */
+function openAsk(text = reason()) {
+  why = text;
   open = "ask"; forkShut = false;
   drawAsk();
 }
@@ -295,7 +308,7 @@ function drawAsk() {
   if (!pop || !tick) return;
   const t = tick;
   paint($(".notes"), t.paused ? `<p class="storm-note pause" role="status"><b>Thầy cô đang tạm dừng trận</b><br>Em nhìn lên bảng nhé.</p>` : note());
-  paint($(".catch"), haul && result && !t.paused ? Fish.haulHTML(haul.stage, result) : "");
+  paint($(".catch"), haul && result && !t.paused && open !== "ask" ? Fish.haulHTML(haul.stage, result) : "");
   const isleJob = t.game === "isle" ? isle!.act : null, acts = t.game === "isle" && t.me.job !== "fisher" ? t.me.acts : 0;
   paint($(".act"), t.paused ? "Tạm dừng" : haul?.stage === "bite" ? "Kéo lên!" : t.game === "race" ? "Trả lời kiếm xu" : t.game === "fish" ? "Thả câu"
     : isleJob!.ok ? `${isleJob!.name}${acts ? `<span class="can">${acts} lượt</span>` : ""}` : "Trả lời lấy lượt");
@@ -306,8 +319,8 @@ function drawAsk() {
   const fork = t.game === "race" && t.fork && !t.fork.resolved ? t.fork : null;
   const show = t.paused ? null : fork && (!forkShut || open === "ask") ? "fork" : open;
   if (show) {
-    paint($("#pop-name"), show === "fork" ? "Ngã rẽ bí ẩn!" : show === "shop" ? "Cửa hàng" : esc(why));
-    paint($(".pop .body"), show === "fork" ? forkHTML(fork!) : show === "shop" ? (t.game === "fish" ? Fish.shopHTML(t) : raceShop(t as StudentTick)) : askHTML(t));
+    paint($("#pop-name"), show === "fork" ? "Ngã rẽ bí ẩn!" : show === "shop" ? "Cửa hàng" : haul ? "Đúng rồi!" : esc(why));
+    paint($(".pop .body"), show === "fork" ? forkHTML(fork!) : show === "shop" ? (t.game === "fish" ? Fish.shopHTML(t) : raceShop(t as StudentTick)) : haul && result ? Fish.haulHTML(haul.stage, result) : askHTML(t));
   }
   if (show === shown) return;
   shown = show;
