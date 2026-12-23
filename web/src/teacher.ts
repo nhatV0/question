@@ -22,6 +22,8 @@ let sets = load<SavedSet[]>("bo-cau-hoi", []);
 let room = load<Room | null>("phong", null);
 let chosen = "mau", game: Game = "race", mode: Mode = "team", minutes = 10;
 let errors: string[] = [], notice = "";
+let quitting = false; // chính máy này vừa bấm dừng, khỏi báo lại
+let saved = false; // đã tải báo cáo của trận vừa xong
 let net: Net | null = null, last: HostTick | null = null;
 const SAMPLE_SET: SavedSet = { id: "mau", name: "Bộ mẫu kiến thức chung", questions: SAMPLE };
 const all = () => [SAMPLE_SET, ...sets];
@@ -30,7 +32,7 @@ const shell = (body: string) => `<header class="top">${logo("div")}<span style="
 
 // ---- Chuẩn bị ----
 function showSetup() {
-  net?.close(); net = null; last = null;
+  net?.close(); net = null; last = null; saved = false;
   document.querySelector(".offline")?.remove();
   delete app.dataset.html;
   const cur = all().find((s) => s.id === chosen) ?? SAMPLE_SET;
@@ -102,7 +104,7 @@ function enter() {
   });
 }
 function on(m: ServerMsg) {
-  if (m.t === "bye") { forget(); notice = m.text; showSetup(); }
+  if (m.t === "bye") { document.querySelector("dialog")?.close(); forget(); notice = quitting ? "" : m.text; showSetup(); }
   else if (m.t === "toast") void confirmBox("Chưa bắt đầu được", m.text, "");
   else if (m.t === "tick" && "players" in m) { last = m; draw(m); }
 }
@@ -123,7 +125,7 @@ function draw(t: HostTick) {
   if (t.phase === "lobby") paint(app, shell(`<section class="plate pinbox"><div class="qr">${renderSVG(link())}</div><div><p>Mã phòng</p><p class="pin">${t.pin}</p><p class="muted">${esc(room!.set)} · ${GAMES[t.game].name} · ${team ? "theo đội" : "cá nhân"} · ${t.minutes} phút</p></div><div class="actions">${screenBtn}<button class="btn" data-copy>${UI.copy}Chép đường link</button></div></section>
     <section class="panel"><h2>${t.players.length} em trong phòng</h2>${t.players.length ? `<p class="muted">Số bên cạnh tên là mã vào lại của từng em. Đừng chiếu trang này lên bảng, hãy chiếu màn hình chiếu.</p><ul class="kids">${t.players.map(kid).join("")}</ul>` : `<p>Mở màn hình chiếu để cả lớp quét mã QR hoặc gõ mã phòng.</p>`}</section>
     <div class="actions"><button class="btn main" data-do="start" ${t.players.length ? "" : "disabled"}>${UI.play}Bắt đầu trận</button><button class="btn" data-quit>Hủy phòng</button></div>`));
-  else if (t.phase === "running") paint(app, shell(`<section class="plate pinbox"><div><p>${t.paused ? "Đang tạm dừng" : "Còn lại"}</p><p class="bigtime num">${clock(t.left)}</p></div><div class="actions">${t.paused ? `<button class="btn main" data-do="resume">${UI.play}Chơi tiếp</button>` : `<button class="btn main" data-do="pause">${UI.pause}Tạm dừng</button>`}<button class="btn warn" data-do="end">${UI.stop}Kết thúc sớm</button>${screenBtn}</div><p class="muted">Mã phòng ${t.pin}. Em vào trễ vẫn vào được.</p></section>
+  else if (t.phase === "running") paint(app, shell(`<section class="plate pinbox"><div><p>${t.paused ? "Đang tạm dừng" : "Còn lại"}</p><p class="bigtime num">${clock(t.left)}</p></div><div class="actions">${t.paused ? `<button class="btn main" data-do="resume">${UI.play}Chơi tiếp</button>` : `<button class="btn main" data-do="pause">${UI.pause}Tạm dừng</button>`}<button class="btn warn" data-do="end">${UI.stop}Kết thúc sớm</button><button class="btn" data-quit>Dừng, mở game mới</button>${screenBtn}</div><p class="muted">Mã phòng ${t.pin}. Em vào trễ vẫn vào được.</p></section>
     <div class="host"><div class="setup">${awayBox}${hard}${table}</div>${cars}</div>`));
   else paint(app, shell(`<section class="plate pinbox"><div><h2>Trận đã kết thúc</h2><p>${esc(t.standings[0]?.name ?? "")} về nhất với ${score(t.standings[0]?.score ?? 0)}${fish && team ? " mỗi bạn" : ""}.</p></div><div class="actions"><button class="btn main" data-report>${UI.download}Tải báo cáo Excel</button><button class="btn" data-quit>Mở trận mới</button></div><p class="muted">Tên và kết quả của học sinh tự xóa khỏi máy chủ sau 6 giờ, bạn nhớ tải báo cáo trước đó.</p></section>
     <div class="host"><div class="setup">${hard}${table}</div>${cars}</div>`));
@@ -139,11 +141,22 @@ app.addEventListener("click", async (e) => {
   else if (d.copy !== undefined) { try { await navigator.clipboard.writeText(link()); b.lastChild!.textContent = "Đã chép"; } catch { prompt("Đường link vào phòng:", link()); } }
   else if (d.report !== undefined) {
     const r = await fetch(`/api/rooms/${room.pin}/report`, { headers: { Authorization: `Bearer ${room.host}` } });
-    if (r.ok) await saveReport((await r.json()) as Report);
+    if (r.ok) { await saveReport((await r.json()) as Report); saved = true; }
     else void confirmBox("Chưa tải được báo cáo", ((await r.json()) as { error: string }).error, "");
   } else if (d.quit !== undefined) {
-    if (!last && !(await confirmBox("Bỏ phòng này?", "Nếu trận còn chạy, máy này sẽ không điều khiển được nữa.", "Bỏ phòng"))) return;
-    if (last?.phase === "lobby" && last.players.length && !(await confirmBox("Hủy phòng này?", "Các em đang chờ sẽ phải vào phòng mới.", "Hủy phòng"))) return;
+    const ask = !last ? ["Bỏ phòng này?", "Nếu trận còn chạy, trận sẽ dừng và cả lớp phải vào phòng mới.", "Bỏ phòng"]
+      : last.phase === "running" ? ["Dừng game và mở game mới?", "Cả lớp sẽ về chỗ nhập mã phòng. Kết quả trận này bị xóa. Muốn giữ báo cáo thì chọn Kết thúc sớm trước.", "Dừng game"]
+      : last.phase === "ended" ? (saved ? null : ["Chưa tải báo cáo, vẫn mở trận mới?", "Mở trận mới là kết quả trận này bị xóa.", "Mở trận mới"])
+      : last.players.length ? ["Hủy phòng này?", "Các em đang chờ sẽ về chỗ nhập mã phòng mới.", "Hủy phòng"] : null;
+    if (ask && !(await confirmBox(ask[0], ask[1], ask[2]))) return;
+    if (!room) return; // phòng tự đóng trong lúc hộp hỏi đang mở
+    const { pin, host } = room;
+    quitting = true;
+    const ok = await fetch(`/api/rooms/${pin}`, { method: "DELETE", headers: { Authorization: `Bearer ${host}` } }).then((r) => r.ok || r.status === 403, () => false);
+    quitting = false;
+    // Đang điều khiển được mà dừng không xong thì giữ phòng lại, kẻo cả lớp kẹt trong game cũ.
+    if (!ok && last) return void confirmBox("Chưa dừng được game", "Bạn kiểm tra mạng rồi bấm lại nhé.", "");
+    if (room?.pin !== pin) return; // máy chủ đã báo đóng và trang đã về chỗ tạo phòng
     forget(); showSetup();
   }
 });

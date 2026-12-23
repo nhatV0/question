@@ -89,7 +89,7 @@ export class Room extends DurableObject<Env> {
     if (!this.s) {
       // Trình duyệt không đọc được mã 404 của WebSocket nên sẽ nối lại mãi. Phải nhận kết nối rồi báo phòng đã đóng.
       pair[1].accept();
-      send(pair[1], { t: "bye", text: "Phòng này đã đóng.", retry: false });
+      send(pair[1], { t: "bye", text: "Phòng này đã đóng.", retry: false, gone: true });
       pair[1].close(4000, "bye");
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
@@ -98,11 +98,22 @@ export class Room extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  override async alarm() {
-    for (const ws of this.ctx.getWebSockets()) this.bye(ws, "Phòng đã đóng.", false);
+  override async alarm() { await this.shut("Phòng này đã đóng."); }
+
+  /** Giáo viên dừng hẳn game: cả lớp về chỗ nhập mã, tên và kết quả bị xóa ngay. */
+  async stop(token: string): Promise<boolean> {
+    if (!this.s) return true;
+    if (!same(token, this.token)) return false;
+    await this.shut("Thầy cô đã dừng game này.");
+    return true;
+  }
+
+  private async shut(text: string) {
+    for (const ws of this.ctx.getWebSockets()) this.bye(ws, text, false, true);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.s = null;
+    await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
   }
 
@@ -416,8 +427,8 @@ export class Room extends DurableObject<Env> {
     };
   }
 
-  private bye(ws: WebSocket, text: string, retry: boolean) {
-    send(ws, { t: "bye", text, retry });
+  private bye(ws: WebSocket, text: string, retry: boolean, gone = false) {
+    send(ws, { t: "bye", text, retry, gone });
     ws.serializeAttachment({ role: "new", tries: 9 } satisfies Attach);
     try { ws.close(4000, "bye"); } catch { /* đã đóng */ }
   }

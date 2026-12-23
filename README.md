@@ -60,5 +60,5 @@ npm run deploy   # đưa lên Cloudflare
 ## Dữ liệu
 
 - Bộ câu hỏi lưu trong trình duyệt của giáo viên.
-- Tên và kết quả học sinh nằm trong phòng, tự xóa 6 giờ sau khi trận kết thúc.
+- Tên và kết quả học sinh nằm trong phòng, tự xóa 6 giờ sau khi trận kết thúc, hoặc ngay khi giáo viên dừng game để mở game mới.
 - Trang giáo viên không có đăng nhập: ai biết đường dẫn cũng mở được phòng mới, nhưng chỉ máy đã mở phòng mới điều khiển và tải báo cáo của phòng đó.

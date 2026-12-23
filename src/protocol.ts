@@ -84,7 +84,7 @@ export type ServerMsg =
   | { t: "q"; n: number; text: string; opts: string[] }
   | ({ t: "result"; n: number } & CatchResult & Pick<WorkResult, "food" | "acts">)
   | { t: "toast"; ok: boolean; text: string; item?: string }
-  | { t: "bye"; text: string; retry: boolean };
+  | { t: "bye"; text: string; retry: boolean; /** Phòng không còn, mã phòng cũ hết dùng được. */ gone?: boolean };
 
 export type Report = {
   game: Game; mode: Mode; minutes: number; playedSecs: number;
