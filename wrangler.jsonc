@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "duong-dua-tu-than",
+  "name": "cau-hoi-tuong-tac",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
   "assets": { "directory": "./dist", "run_worker_first": ["/api/*"] },
