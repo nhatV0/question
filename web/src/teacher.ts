@@ -31,6 +31,7 @@ const shell = (body: string) => `<header class="top">${logo("div")}<span style="
 // ---- Chuẩn bị ----
 function showSetup() {
   net?.close(); net = null; last = null;
+  document.querySelector(".offline")?.remove();
   delete app.dataset.html;
   const cur = all().find((s) => s.id === chosen) ?? SAMPLE_SET;
   const radio = (n: string, v: string | number, on: boolean, label: string, small = "") => `<label class="chip"><input type="radio" name="${n}" value="${v}" ${on ? "checked" : ""}><span>${label}${small ? `<small>${small}</small>` : ""}</span></label>`;
@@ -94,10 +95,10 @@ async function openRoom(s: SavedSet) {
 // ---- Điều khiển ----
 function enter() {
   delete app.dataset.html;
-  app.innerHTML = shell(`<p class="plate">Đang nối vào phòng ${room!.pin}…</p>`);
+  app.innerHTML = shell(`<section class="panel plate"><p>Đang nối vào phòng ${room!.pin}…</p><div class="actions"><button class="btn" data-quit>Bỏ phòng này, mở phòng mới</button></div></section>`);
   net = new Net(room!.pin, () => ({ t: "hello", role: "host", token: room!.host }), on, (online) => {
     document.querySelector(".offline")?.remove();
-    if (!online) document.body.insertAdjacentHTML("beforeend", `<p class="offline" role="alert">Mất mạng, đang nối lại… Trận vẫn chạy trên máy chủ.</p>`);
+    if (!online) document.body.insertAdjacentHTML("afterbegin", `<p class="offline" role="alert">Mất mạng, đang nối lại… Trận vẫn chạy trên máy chủ.</p>`);
   });
 }
 function on(m: ServerMsg) {
@@ -141,6 +142,7 @@ app.addEventListener("click", async (e) => {
     if (r.ok) await saveReport((await r.json()) as Report);
     else void confirmBox("Chưa tải được báo cáo", ((await r.json()) as { error: string }).error, "");
   } else if (d.quit !== undefined) {
+    if (!last && !(await confirmBox("Bỏ phòng này?", "Nếu trận còn chạy, máy này sẽ không điều khiển được nữa.", "Bỏ phòng"))) return;
     if (last?.phase === "lobby" && last.players.length && !(await confirmBox("Hủy phòng này?", "Các em đang chờ sẽ phải vào phòng mới.", "Hủy phòng"))) return;
     forget(); showSetup();
   }
