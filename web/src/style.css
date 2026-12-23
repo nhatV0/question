@@ -94,6 +94,8 @@ dialog::backdrop { background: rgb(42 23 16 / .6); } dialog .row { display: flex
 .targets { display: grid; gap: 10px; margin-top: 14px; }
 .over { display: grid; gap: 16px; justify-items: center; text-align: center; } .over .rank { font: 400 4.4rem/1 var(--display); color: var(--rust); } .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; } .stats div { background: var(--paper-2); border: 2px solid var(--ink); border-radius: 12px; padding: 10px 6px; font-size: .88rem; } .stats b { display: block; font: 400 1.6rem/1.2 var(--display); }
 /* ---- Giáo viên ---- */
+/* Trang giáo viên: băng báo mất mạng đẩy đầu trang xuống chứ không che. */
+.p-teacher .offline { position: sticky; top: 0; }
 .p-teacher .top { background: var(--rust-d); padding: 12px clamp(16px, 4vw, 40px); display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: var(--line); } .p-teacher .logo { font-size: 1.5rem; }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 24px clamp(14px, 3vw, 32px) 60px; display: grid; gap: 22px; }
 .setup { display: grid; gap: 22px; } .setup .plate, .panel { display: grid; gap: 14px; align-content: start; }

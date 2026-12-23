@@ -85,8 +85,14 @@ export class Room extends DurableObject<Env> {
   }
 
   override async fetch(): Promise<Response> {
-    if (!this.s) return new Response("Không có phòng này", { status: 404 });
     const pair = new WebSocketPair();
+    if (!this.s) {
+      // Trình duyệt không đọc được mã 404 của WebSocket nên sẽ nối lại mãi. Phải nhận kết nối rồi báo phòng đã đóng.
+      pair[1].accept();
+      send(pair[1], { t: "bye", text: "Phòng này đã đóng.", retry: false });
+      pair[1].close(4000, "bye");
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ role: "new", tries: 0 } satisfies Attach);
     return new Response(null, { status: 101, webSocket: pair[0] });
